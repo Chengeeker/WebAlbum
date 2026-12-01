@@ -6,6 +6,8 @@
 
 ## Overview
 
+WebAlbum is the WebDAV edition of [Lucent Player](https://github.com/Chengeeker/Lucent-Player). Use Lucent Player to browse and play photos, videos, and music stored on your device.
+
 WebAlbum is a lightweight **WebDAV media browser and player**, not a hosted cloud storage service. You can browse and play photos, video, and music stored on your WebDAV server without syncing the entire library to your phone, and download selected files when needed.
 
 The app uses **Material Design 3** and UI components from my [**LucentUI**](https://github.com/Chengeeker/LucentUI) project. The in-repository `lucent-ui` module contains the UI code used by WebAlbum. Some implementations also draw on [Review](https://github.com/Chengeeker/Review). See [NOTICE.md](NOTICE.md) for attribution and third-party licenses.

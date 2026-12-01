@@ -6,6 +6,8 @@
 
 ## 项目介绍
 
+WebAlbum 是 [Lucent Player](https://github.com/Chengeeker/Lucent-Player) 的 WebDAV 版。要浏览和播放手机上已有的照片、视频和音乐，可以使用本地版 Lucent Player。
+
 WebAlbum 的定位是一款轻量的 **WebDAV 媒体浏览与播放应用**，不是网盘服务端，也不需要将整个相册同步到手机后才能查看。连接 WebDAV 地址后，可以直接查看目录中的图片、视频和音乐，并根据需要下载到本地。
 
 界面基于 **Material Design 3**，并引用我开发的 [**LucentUI**](https://github.com/Chengeeker/LucentUI) 组件与设计实现。本仓库内的 `lucent-ui` 模块包含实际使用的 UI 代码；部分组件也沿用了 [Review](https://github.com/Chengeeker/Review) 的设计思路。相关授权与第三方声明请见 [NOTICE.md](NOTICE.md)。
