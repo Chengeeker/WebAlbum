@@ -473,6 +473,18 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
 
 private fun galleryRatio(media: GalleryMedia): Float = if (media.width > 0 && media.height > 0) media.width.toFloat() / media.height else 1f
 
+internal fun galleryThumbnailOffsetToRequest(
+    thumbnailOffset: Float,
+    pagerOffset: Float,
+    samePage: Boolean,
+    moving: Boolean,
+): Float? = when {
+    // Replace even a fractional request that the pager has not measured yet.
+    !moving -> 0f
+    !samePage || abs(pagerOffset - thumbnailOffset) > .001f -> thumbnailOffset
+    else -> null
+}
+
 @Composable
 internal fun GalleryThumbnails(media: List<GalleryMedia>, pager: androidx.compose.foundation.pager.PagerState, modifier: Modifier,
     onScrolling: (Boolean) -> Unit, onUserDrag: () -> Unit = {},
@@ -542,21 +554,26 @@ internal fun GalleryThumbnails(media: List<GalleryMedia>, pager: androidx.compos
                 snapshotFlow {
                     val layout = thumbnails.layoutInfo
                     val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
-                    layout.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2f - center) }
+                    val position = layout.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2f - center) }
                         ?.let { it.index + (center - it.offset - it.size / 2f) / cellPixels }
-                }.collect { rawPosition ->
-                    if (rawPosition != null) {
-                        val position = rawPosition.coerceIn(0f, media.lastIndex.toFloat())
-                        val page = position.roundToInt()
-                        val fraction = position - page
-                        if (page != previousPage) {
-                            val now = android.os.SystemClock.uptimeMillis()
-                            if (now - lastTick >= 12L) { tick(); lastTick = now }
-                            previousPage = page
-                        }
-                        if (pager.currentPage != page || abs(pager.currentPageOffsetFraction - fraction) > .001f) {
-                            pager.requestScrollToPage(page, fraction)
-                        }
+                    position to (dragged || thumbnails.isScrollInProgress)
+                }.collect { (rawPosition, moving) ->
+                    if (rawPosition == null || scrollOwner != 2 || mainDragged) return@collect
+                    if (!moving) {
+                        // Drag release can briefly report idle before the fling starts.
+                        withFrameNanos {}
+                        if (scrollOwner != 2 || mainDragged || dragged || thumbnails.isScrollInProgress) return@collect
+                    }
+                    val position = rawPosition.coerceIn(0f, media.lastIndex.toFloat())
+                    val page = position.roundToInt()
+                    if (page != previousPage) {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - lastTick >= 12L) { tick(); lastTick = now }
+                        previousPage = page
+                    }
+                    galleryThumbnailOffsetToRequest(position - page, pager.currentPageOffsetFraction,
+                        samePage = pager.currentPage == page, moving = moving)?.let { fraction ->
+                        pager.requestScrollToPage(page, fraction)
                     }
                 }
             }
