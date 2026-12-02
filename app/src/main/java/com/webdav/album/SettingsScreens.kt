@@ -189,7 +189,7 @@ fun AppearancePage(prefs: AlbumPreferences, locked: Boolean, onBack: () -> Unit,
             }
         }
         LucentSection("显示效果") {
-            LucentToggle("使用液态玻璃效果", style.glass, { prefs.updateStyle(style.copy(glass = it)) }, "应用于图片查看器和悬浮操作栏")
+            LucentToggle("使用液态玻璃效果", style.glass, { prefs.updateStyle(style.copy(glass = it)) }, "应用于浏览顶栏、菜单、照片查看器、音乐卡片、播放器和浮动操作栏")
             if (style.glass && !locked) NavigationGlassChoice(style.translucent, hapticsEnabled = style.haptics) { prefs.updateStyle(style.copy(translucent = it)) }
         }
         LucentSection("应用图标") { LucentRow("应用图标", icon = Icons.Outlined.AppShortcut, onClick = { open("icons") }) }

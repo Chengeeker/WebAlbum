@@ -4,6 +4,9 @@ import android.graphics.Rect
 import android.media.ExifInterface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,6 +17,24 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class GalleryHighResolutionTest {
+    @Test fun glassMenuKeepsContrastAndFitsTheAnchorInBothStyles() {
+        assertEquals(164.dp, galleryActionMenuWidth(280.dp))
+        assertEquals(184.dp, galleryActionMenuWidth(400.dp))
+        assertEquals(196.dp, galleryActionMenuWidth(640.dp))
+        assertEquals(Color.Black, glassBaseColor(Color(0xFF201E24)))
+        assertEquals(Color.White, glassBaseColor(Color(0xFFF9F5FC)))
+
+        val classic = galleryMenuGlassOpacity(translucent = true)
+        val frosted = galleryMenuGlassOpacity(translucent = false)
+        assertTrue(classic < frosted)
+        for (alpha in listOf(classic, frosted)) {
+            val dark = Color.Black.copy(alpha = alpha).compositeOver(Color.White)
+            val light = Color.White.copy(alpha = alpha).compositeOver(Color.Black)
+            assertTrue(1.05f / (dark.luminance() + .05f) >= 4.5f)
+            assertTrue((light.luminance() + .05f) / .05f >= 4.5f)
+        }
+    }
+
     @Test fun zoomMapsToSmallerOriginalPixelWindow() {
         val wide = Size(1080f, 2400f)
         val normal = requireNotNull(galleryRegionPlan(8000, 6000, wide, 1f, Offset.Zero))

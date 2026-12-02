@@ -1,0 +1,77 @@
+name: Android ARM64 release build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
+
+      - name: Test and build ARM64 APK
+        shell: bash
+        env:
+          WEBALBUM_KEY_PASSWORD: ${{ secrets.WEBALBUM_KEY_PASSWORD }}
+          WEBALBUM_BKS_BASE64: ${{ secrets.WEBALBUM_BKS_BASE64 }}
+        run: |
+          set -euo pipefail
+          export WEBALBUM_UNSIGNED_CI=false
+          if [[ -z "$WEBALBUM_BKS_BASE64" && -z "$WEBALBUM_KEY_PASSWORD" ]]; then
+            export WEBALBUM_UNSIGNED_CI=true
+            source_apk=app-release-unsigned.apk
+            artifact_apk=WebAlbum-arm64-v8a-unsigned.apk
+          else
+            test -n "$WEBALBUM_BKS_BASE64" && test -n "$WEBALBUM_KEY_PASSWORD" ||
+              { echo 'Configure both signing secrets or leave both unset for local signing.' >&2; exit 1; }
+            source_apk=app-release.apk
+            artifact_apk=WebAlbum-arm64-v8a-signed.apk
+            BKS_FILE="$RUNNER_TEMP/webalbum-signing.bks"
+            PKCS12_FILE="$RUNNER_TEMP/webalbum-signing.p12"
+            export WEBALBUM_KEYSTORE="$PKCS12_FILE"
+            trap 'rm -f "$BKS_FILE" "$PKCS12_FILE" "$RUNNER_TEMP/bcprov.jar"' EXIT
+            umask 077
+            printf '%s' "$WEBALBUM_BKS_BASE64" | base64 --decode > "$BKS_FILE"
+            curl --fail --silent --show-error --location \
+              https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.80/bcprov-jdk18on-1.80.jar \
+              --output "$RUNNER_TEMP/bcprov.jar"
+            keytool -importkeystore -noprompt \
+              -srckeystore "$BKS_FILE" -srcstoretype BKS -srcalias infinitycm \
+              -srcstorepass:env WEBALBUM_KEY_PASSWORD -srckeypass:env WEBALBUM_KEY_PASSWORD \
+              -destkeystore "$PKCS12_FILE" -deststoretype PKCS12 \
+              -deststorepass:env WEBALBUM_KEY_PASSWORD -destkeypass:env WEBALBUM_KEY_PASSWORD \
+              -providerclass org.bouncycastle.jce.provider.BouncyCastleProvider \
+              -providerpath "$RUNNER_TEMP/bcprov.jar"
+          fi
+          bash ./gradlew :app:testDebugUnitTest :lucent-ui:testDebugUnitTest :app:verifyComposeAlignment :app:assembleRelease --console=plain
+          mkdir -p build/ci-apk
+          cp "app/build/outputs/apk/release/$source_apk" "build/ci-apk/$artifact_apk"
+          cd build/ci-apk
+          sha256sum "$artifact_apk" > SHA256SUMS
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: WebAlbum-arm64-v8a
+          path: build/ci-apk/
+          if-no-files-found: error
+          retention-days: 14

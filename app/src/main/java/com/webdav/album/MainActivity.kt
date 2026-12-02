@@ -3,6 +3,7 @@ package com.webdav.album
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.text.format.Formatter
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.BackHandler
@@ -11,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -28,7 +30,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,6 +49,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
@@ -52,7 +59,12 @@ import androidx.compose.ui.unit.sp
 import coil.Coil
 import dev.chengeeker.lucent.*
 import dev.chengeeker.lucent.review.GalleryMedia
+import dev.chengeeker.lucent.review.GalleryActionMenu
+import dev.chengeeker.lucent.review.GalleryActionMenuItem
+import dev.chengeeker.lucent.review.GalleryPropertiesPanel
 import dev.chengeeker.lucent.review.GalleryOrigin
+import dev.chengeeker.lucent.review.LocalPageActive
+import dev.chengeeker.lucent.review.ReviewBackdrop
 import dev.chengeeker.lucent.review.PageStack
 import dev.chengeeker.lucent.review.ReviewGallery
 import dev.chengeeker.lucent.review.GalleryOriginalLoader
@@ -61,6 +73,7 @@ import dev.chengeeker.lucent.review.ReviewBottomBar
 import dev.chengeeker.lucent.review.ReviewHapticKind
 import dev.chengeeker.lucent.review.reviewHaptic
 import dev.chengeeker.lucent.review.hapticClick
+import dev.chengeeker.lucent.review.galleryGlassSurface
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +146,6 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
     val selected = remember { mutableStateListOf<String>() }
     var rangeOriginal by remember { mutableStateOf<Set<String>>(emptySet()) }
     var captureTimes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
-    var properties by remember { mutableStateOf<List<DavItem>?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val routes = remember { mutableStateListOf(ReviewRoute(0, "root")) }
     var nextKey by remember { mutableLongStateOf(1) }
@@ -144,6 +156,8 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
     var folderError by remember { mutableStateOf<String?>(null) }
     var initializedConnection by remember { mutableStateOf<Connection?>(null) }
     val locked = session.locked
+    var properties by remember(locked) { mutableStateOf<List<DavItem>?>(null) }
+    val propertiesPanel = remember(locked) { MutableTransitionState(false) }
     val videoFactory = remember(app) { androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.Call.Factory { app.client.newCall(it) }) }
     val motionDetector = remember(context) { MotionPhotoDetector(context) }
     val resolveMotion: suspend (GalleryMedia) -> String? = remember(motionDetector) { { motionDetector.find(it) } }
@@ -342,7 +356,11 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                         onSelectAll = { selected.clear(); selected.addAll(entries.filter { it.image || it.video || it.audio }.map { it.url }) },
                         onAction = { action ->
                             val items = entries.filter { it.url in selected }
-                            if (!loading && !saving && items.isNotEmpty()) when (action) { 0 -> download(items); 1 -> properties = items; 2 -> confirmDelete = true }
+                            if (!loading && !saving && items.isNotEmpty()) when (action) {
+                                0 -> download(items)
+                                1 -> { properties = items; propertiesPanel.targetState = true }
+                                2 -> confirmDelete = true
+                            }
                         },
                          galleryCurrentIndex = galleryCurrentIndex,
                         musicDismissed = miniDismissed && musicState.current != null && prefs.musicMiniPlayer,
@@ -463,32 +481,22 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                 })
             }
         }
-    }
-    message?.takeIf { !locked }?.let { LucentResult("WebAlbum", it) { message = null } }
-    properties?.takeIf { !locked }?.let { items ->
-        var dimensions by remember(items) { mutableStateOf<String?>(null) }
-        val config = connection
-        LaunchedEffect(items, config) {
-            val item = items.singleOrNull()
-            if (item?.image == true && config != null) dimensions = withContext(Dispatchers.IO) {
-                runCatching {
-                    Coil.imageLoader(context).diskCache?.openSnapshot(item.imageUrl(config))?.use { snapshot ->
-                        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        android.graphics.BitmapFactory.decodeFile(snapshot.data.toFile().absolutePath, opts)
-                        if (opts.outWidth > 0 && opts.outHeight > 0) "${opts.outWidth} × ${opts.outHeight}" else null
-                    }
-                }.getOrNull()
+        LaunchedEffect(propertiesPanel.isIdle, propertiesPanel.targetState) {
+            if (propertiesPanel.isIdle && !propertiesPanel.targetState) properties = null
+        }
+        properties?.takeIf { !locked && gallery == null }?.let { items ->
+            BackHandler(enabled = !propertiesPanel.isIdle || propertiesPanel.targetState) { propertiesPanel.targetState = false }
+            CompositionLocalProvider(LocalBackdrop provides miniBackdrop) {
+                GalleryPropertiesPanel(propertiesPanel,
+                    if (items.size == 1) "文件属性" else "已选择 ${items.size} 个文件",
+                    WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    onDismiss = { propertiesPanel.targetState = false },
+                ) { WebDavFileProperties(items, connection) }
             }
         }
-        AlertDialog(onDismissRequest = { properties = null }, title = { Text(if (items.size == 1) "文件属性" else "已选择 ${items.size} 个文件") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { items.forEach { item ->
-                val parts = item.version.split('|'); val size = parts.getOrNull(2)?.toLongOrNull()
-                Text(item.name, style = MaterialTheme.typography.titleSmall)
-                Text("格式：${item.name.substringAfterLast('.', "未知").uppercase()}\n大小：${size?.let { "${it} 字节" } ?: "未知"}\n修改时间：${parts.getOrNull(1)?.ifBlank { "未知" } ?: "未知"}" +
-                    if (items.size == 1 && item.image) "\n图片尺寸：${dimensions ?: "未缓存或无法读取"}" else "", style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(10.dp))
-            } } }, confirmButton = { TextButton(onClick = hapticClick { properties = null }) { Text("关闭") } })
     }
+    message?.takeIf { !locked }?.let { LucentResult("WebAlbum", it) { message = null } }
     if (confirmDelete && !locked) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("删除服务器文件？") },
         text = { Text("将从 WebDAV 服务器永久删除选中的 ${selected.size} 个文件，此操作无法撤销。") },
         confirmButton = { TextButton(onClick = hapticClick {
@@ -509,6 +517,37 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
             }
         }) { Text("删除") } }, dismissButton = { TextButton(onClick = hapticClick { confirmDelete = false }) { Text("取消") } })
 }
+
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
+@Composable
+private fun WebDavFileProperties(items: List<DavItem>, config: Connection?) {
+    val context = LocalContext.current
+    val single = items.singleOrNull()
+    var dimensions by remember(single, config) { mutableStateOf<String?>(null) }
+    LaunchedEffect(single, config) {
+        if (single?.image == true && config != null) dimensions = withContext(Dispatchers.IO) {
+            runCatching {
+                Coil.imageLoader(context).diskCache?.openSnapshot(single.imageUrl(config))?.use { snapshot ->
+                    val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(snapshot.data.toFile().absolutePath, options)
+                    if (options.outWidth > 0 && options.outHeight > 0) "${options.outWidth} × ${options.outHeight}" else null
+                }
+            }.getOrNull()
+        }
+    }
+    items.forEach { item ->
+        val parts = item.version.split('|')
+        val size = parts.getOrNull(2)?.toLongOrNull()?.takeIf { it >= 0 }
+            ?.let { Formatter.formatShortFileSize(context, it) } ?: "未知"
+        Text(item.name, style = MaterialTheme.typography.titleSmall)
+        Text("格式：${item.name.substringAfterLast('.', "未知").uppercase()}\n大小：$size\n修改时间：${parts.getOrNull(1)?.ifBlank { "未知" } ?: "未知"}" +
+            if (single?.image == true) "\n图片尺寸：${dimensions ?: "未缓存或无法读取"}" else "",
+            style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+private enum class BrowseMenu { More, Columns, Sort }
 
 @OptIn(ExperimentalAnimationApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -567,15 +606,50 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                 revealGalleryImage(index)
         }
         val scope = rememberCoroutineScope()
-        var moreOpen by remember { mutableStateOf(false) }
-        var columnsOpen by remember { mutableStateOf(false) }
-        var sortOpen by remember { mutableStateOf(false) }
+        val menu = remember { MutableTransitionState(false) }
+        var menuPage by remember { mutableStateOf(BrowseMenu.More) }
+        var menuAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+        fun openMenu(page: BrowseMenu) {
+            menuPage = page
+            menu.targetState = true
+        }
+        val menuVisible = !menu.isIdle || menu.targetState
+        LaunchedEffect(path == folders) {
+            if (path != folders) {
+                menuAction = null
+                menu.targetState = false
+            }
+        }
+        LaunchedEffect(menu.isIdle, menu.targetState) {
+            if (menu.isIdle && !menu.targetState) {
+                val action = menuAction
+                menuAction = null
+                if (path == folders) action?.invoke()
+            }
+        }
+        BackHandler(enabled = LocalPageActive.current && path == folders && menuVisible) { menu.targetState = false }
         val pressTick = reviewHaptic(ReviewHapticKind.LONG_PRESS)
         val audioTapTick = reviewHaptic()
         val selectionTick = reviewHaptic(ReviewHapticKind.SELECTION)
         val titleTick = reviewHaptic()
+        val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+        val headerHeight = topInsets.asPaddingValues().calculateTopPadding() + 56.dp
+        val glass = LocalLucentStyle.current.glass
+        val musicBackdrop = if (glass && audioEntries.isNotEmpty() && Build.VERSION.SDK_INT >= 33) {
+            val layer = rememberGraphicsLayer()
+            remember(layer) { ReviewBackdrop(layer) }
+        } else null
+        Box(Modifier.fillMaxSize()) {
+        if (musicBackdrop != null) {
+            // A shared source keeps scrolling cards out of their own backdrop.
+            Box(Modifier.matchParentSize().recordBackdrop(musicBackdrop).background(MaterialTheme.colorScheme.background))
+        }
         BackdropHost(overlay = {
             LucentHeader(if (selecting) "已选择 ${selected.size} 项" else if (path.isEmpty()) "WebAlbum" else folderName(path.last()),
+                glass = true,
                 onBack = if (path.isNotEmpty()) onBack else null,
                 onTitleDoubleTap = { titleTick(); scope.launch { gridState.animateScrollToItem(0) } },
                 actions = {
@@ -586,56 +660,8 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                         if (musicDismissed) {
                             LucentIcon(Icons.Outlined.LibraryMusic, "重新打开音乐播放器", onClick = onRestoreMusic)
                         }
-                        Box {
-                            LucentIcon(Icons.Outlined.GridView, "每行媒体数量", onClick = { columnsOpen = true })
-                            DropdownMenu(expanded = columnsOpen, onDismissRequest = { columnsOpen = false },
-                                modifier = Modifier.widthIn(min = 188.dp, max = 240.dp),
-                                shape = RoundedCornerShape(22.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                Text("每行图片与视频", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium)
-                                (1..5).forEach { value ->
-                                    DropdownMenuItem(text = { Text("${value} 列") },
-                                        leadingIcon = { Icon(if (columns == value) Icons.Outlined.RadioButtonChecked else Icons.Outlined.RadioButtonUnchecked, null) },
-                                        onClick = hapticClick { columnsOpen = false; onColumnsChange(value) })
-                                }
-                            }
-                        }
-                        Box {
-                            LucentIcon(Icons.Outlined.MoreVert, "更多", onClick = { moreOpen = true; sortOpen = false })
-                            DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false },
-                                modifier = Modifier.widthIn(min = 208.dp, max = 240.dp),
-                                shape = RoundedCornerShape(24.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                DropdownMenuItem(text = { Text("多选") }, leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
-                                    onClick = hapticClick { moreOpen = false; onSelectMode() })
-                                DropdownMenuItem(text = { Text("刷新") }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
-                                    onClick = hapticClick { moreOpen = false; onRefresh() })
-                                HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                                DropdownMenuItem(text = { Text("排序方式") },
-                                    leadingIcon = { Icon(Icons.Outlined.Sort, null) },
-                                    trailingIcon = { Icon(Icons.Outlined.ChevronRight, "进入排序菜单") },
-                                    onClick = hapticClick { moreOpen = false; sortOpen = true })
-                                DropdownMenuItem(text = { Text("设置") }, leadingIcon = { Icon(Icons.Outlined.Settings, null) },
-                                    onClick = hapticClick { moreOpen = false; onSettings() })
-                            }
-                            DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false },
-                                modifier = Modifier.widthIn(min = 208.dp, max = 240.dp),
-                                shape = RoundedCornerShape(24.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                DropdownMenuItem(text = { Text("排序方式", style = MaterialTheme.typography.titleSmall) },
-                                    leadingIcon = { Icon(Icons.Outlined.ArrowBack, null) },
-                                    onClick = hapticClick { sortOpen = false; moreOpen = true })
-                                HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                                AlbumSort.entries.forEach { mode ->
-                                    DropdownMenuItem(text = { Text(mode.label) },
-                                        leadingIcon = { if (sortMode == mode) Icon(Icons.Outlined.Check, null) },
-                                        trailingIcon = {
-                                            if (sortMode == mode) Icon(
-                                                if (sortDescending) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward,
-                                                if (sortDescending) "降序" else "升序"
-                                            )
-                                        },
-                                        onClick = hapticClick { sortOpen = false; onSortChange(mode) })
-                                }
-                            }
-                        }
+                        LucentIcon(Icons.Outlined.GridView, "每行媒体数量", onClick = { openMenu(BrowseMenu.Columns) })
+                        LucentIcon(Icons.Outlined.MoreVert, "更多", onClick = { openMenu(BrowseMenu.More) })
                     }
                 })
             // The bottom action bar is stationary: MINI rises first, then this
@@ -660,20 +686,68 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                         select = onAction,
                     )
             }
+            if (menuVisible && path == folders) {
+                val columnLabel = "每行图片与视频"
+                val items = when (menuPage) {
+                    BrowseMenu.More -> listOf(
+                        GalleryActionMenuItem("多选", leadingIcon = { Icon(Icons.Outlined.Checklist, null) }, action = onSelectMode),
+                        GalleryActionMenuItem("刷新", leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, action = onRefresh),
+                        GalleryActionMenuItem("排序方式", leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Sort, null) },
+                            trailingIcon = { Icon(Icons.Outlined.ChevronRight, "进入排序菜单") }) { openMenu(BrowseMenu.Sort) },
+                        GalleryActionMenuItem("设置", leadingIcon = { Icon(Icons.Outlined.Settings, null) }, action = onSettings),
+                    )
+                    BrowseMenu.Columns -> (1..5).map { value ->
+                        GalleryActionMenuItem("$value 列", leadingIcon = {
+                            Icon(if (columns == value) Icons.Outlined.RadioButtonChecked else Icons.Outlined.RadioButtonUnchecked,
+                                if (columns == value) "已选" else null)
+                        }) { onColumnsChange(value) }
+                    }
+                    BrowseMenu.Sort -> listOf(GalleryActionMenuItem("排序方式",
+                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回更多") }) { openMenu(BrowseMenu.More) }
+                    ) + AlbumSort.entries.map { mode ->
+                        GalleryActionMenuItem(mode.label, trailingIcon = if (sortMode == mode) ({
+                            Icon(if (sortDescending) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward,
+                                if (sortDescending) "降序" else "升序")
+                        }) else null) { onSortChange(mode) }
+                    }
+                }
+                GalleryActionMenu(menu, items, topInsets, bottomInsets,
+                    onDismiss = { menu.targetState = false },
+                    onSelect = { action ->
+                        menuAction = action
+                        menu.targetState = false
+                    },
+                    paneLabel = when (menuPage) {
+                        BrowseMenu.More -> "更多"
+                        BrowseMenu.Columns -> columnLabel
+                        BrowseMenu.Sort -> "排序方式"
+                    },
+                    heading = columnLabel.takeIf { menuPage == BrowseMenu.Columns },
+                    anchorEndOffset = if (menuPage == BrowseMenu.Columns) 48.dp else 0.dp,
+                )
+            }
         }) {
             val gridUnits = (1..20).first { it % columns == 0 && it % folderColumns == 0 }
             val mediaStart = folderItems.size + if (folderItems.isNotEmpty() && mediaItems.isNotEmpty()) 1 else 0
+            val refreshState = rememberPullToRefreshState()
+            val refreshing = loading && path == folders
             PullToRefreshBox(
-                isRefreshing = loading && path == folders,
+                isRefreshing = refreshing,
                 onRefresh = { if (!loading && path == folders) { titleTick(); onRefresh() } },
-                modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp),
+                modifier = Modifier.fillMaxSize(),
+                state = refreshState,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(state = refreshState, isRefreshing = refreshing,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
+                },
             ) {
             LazyVerticalGrid(columns = GridCells.Fixed(gridUnits), state = gridState,
                 modifier = Modifier.fillMaxSize().pointerInput(path, mediaItems, loading) {
                     fun mediaAt(position: androidx.compose.ui.geometry.Offset): Int? {
+                        val y = position.y - gridState.layoutInfo.beforeContentPadding
                         val cell = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
                             position.x >= info.offset.x && position.x < info.offset.x + info.size.width &&
-                                position.y >= info.offset.y && position.y < info.offset.y + info.size.height
+                                y >= info.offset.y && y < info.offset.y + info.size.height
                         } ?: return null
                         return (cell.index - mediaStart).takeIf { it in mediaItems.indices }
                     }
@@ -707,7 +781,7 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                         }
                     }
                 },
-                contentPadding = PaddingValues(start = 13.dp, end = 13.dp, top = 13.dp,
+                contentPadding = PaddingValues(start = 13.dp, end = 13.dp, top = headerHeight + 13.dp,
                     bottom = (if (selecting) 96.dp + selectionBarClearance(miniVisible)
                             else if (miniVisible) 106.dp else 21.dp) +
                         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
@@ -818,7 +892,7 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                         // Render cover/title/artist as one settled card, never
                         // "MP3 · WebDAV" then swap fields one by one.
                         val tagsReady = (mediaTags != null || tagProbeFinished) && artwork.value != null
-                        LucentCard(Modifier.padding(horizontal = 3.dp, vertical = 3.dp)) {
+                        BrowseMusicCard(musicBackdrop) {
                             Row(
                                 Modifier.fillMaxWidth()
                                     .combinedClickable(
@@ -861,9 +935,12 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                                             .background(MaterialTheme.colorScheme.surfaceVariant))
                                     }
                                 }
-                                Icon(if (selecting) {
-                                    if (item.url in selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked
-                                } else Icons.Outlined.PlayArrow, "播放或选择")
+                                if (selecting) {
+                                    Icon(if (item.url in selected) Icons.Outlined.CheckCircle
+                                        else Icons.Outlined.RadioButtonUnchecked, "播放或选择")
+                                } else {
+                                    Icon(Icons.Rounded.PlayArrow, "播放", Modifier.size(28.dp))
+                                }
                             }
                         }
                     }
@@ -876,6 +953,24 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                 }
             }
             }
+        }
+        }
+    }
+}
+
+@Composable
+private fun BrowseMusicCard(backdrop: ReviewBackdrop?, content: @Composable () -> Unit) {
+    val style = LocalLucentStyle.current
+    val spacing = Modifier.padding(3.dp)
+    if (!style.glass) {
+        LucentCard(spacing) { content() }
+    } else {
+        val shape = RoundedCornerShape(LucentTokens.cardRadius)
+        CompositionLocalProvider(LocalBackdrop provides backdrop) {
+            Box(spacing.fillMaxWidth()
+                .galleryGlassSurface(shape, MaterialTheme.colorScheme.surfaceContainerHigh,
+                    if (style.translucent) .64f else .90f, sampleBackdrop = backdrop != null)
+                .clip(shape)) { content() }
         }
     }
 }
