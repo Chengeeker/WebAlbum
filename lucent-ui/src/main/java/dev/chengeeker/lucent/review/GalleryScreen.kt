@@ -15,6 +15,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.FlingBehavior
@@ -75,7 +76,9 @@ import dev.chengeeker.lucent.LivePhotoLayer
 import dev.chengeeker.lucent.VideoSource
 import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -205,28 +208,48 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
         val pulse = reviewPulse()
         val longPressPulse = reviewHaptic(ReviewHapticKind.LONG_PRESS)
         val item = media[pager.currentPage]
-        val settledItem = media[pager.settledPage]
         val context = LocalContext.current
         var zoomed by remember { mutableStateOf(false) }
         var dragY by remember(pager.currentPage) { mutableFloatStateOf(0f) }
         var dragFraction by remember(pager.currentPage) { mutableFloatStateOf(0f) }
 
         var showControls by remember { mutableStateOf(true) }
-        var currentOriginalState by remember { mutableStateOf<GalleryHiResState?>(null) }
-        var playingMotion by remember(item.url) { mutableStateOf(false) }
-        var motionError by remember(item.url) { mutableStateOf(false) }
-        val liveUrl by produceState<String?>(null, item.url, resolveMotion, pager.settledPage) {
-            value = if (item.video.isBlank() && pager.currentPage == pager.settledPage) resolveMotion?.invoke(item) else null
-        }
+        val thumbnails = rememberLazyListState(pager.currentPage)
+        val mainDrag = pager.interactionSource.collectIsDraggedAsState()
+        val thumbnailDrag = thumbnails.interactionSource.collectIsDraggedAsState()
+        var committedPage by remember { mutableIntStateOf(pager.currentPage) }
+        var readyPage by remember { mutableStateOf<Int?>(null) }
+        var layoutOriginalState by remember(committedPage) { mutableStateOf<GalleryHiResState?>(null) }
         var videoControlsHeight by remember { mutableIntStateOf(0) }
         var videoFullscreen by remember { mutableStateOf(false) }
-        var thumbnailScrolling by remember { mutableStateOf(false) }
-
-
-
-
-        val mainDragging by pager.interactionSource.collectIsDraggedAsState()
-        LaunchedEffect(mainDragging) { if (mainDragging) playingMotion = false }
+        fun centeredPage() = galleryPlaybackCandidate(
+            pager.currentPage, pager.settledPage, pager.currentPageOffsetFraction,
+            mainMoving = mainDrag.value || pager.isScrollInProgress,
+            stripMoving = thumbnailDrag.value || thumbnails.isScrollInProgress,
+        )
+        val center by remember(pager, thumbnails) { derivedStateOf { centeredPage() } }
+        LaunchedEffect(pager, thumbnails) {
+            snapshotFlow { centeredPage() }.collectLatest { candidate ->
+                readyPage = null
+                if (candidate != null) {
+                    // The next fling frame can invalidate an apparently centered page.
+                    delay(120)
+                    if (centeredPage() == candidate) {
+                        if (media[candidate].video.isBlank()) videoControlsHeight = 0
+                        committedPage = candidate
+                        readyPage = candidate
+                    }
+                }
+            }
+        }
+        val pageReady = readyPage != null && readyPage == center
+        var playingMotion by remember(item.url) { mutableStateOf(false) }
+        var motionError by remember(item.url) { mutableStateOf(false) }
+        val liveUrl by produceState<String?>(null, item.url, resolveMotion, pageReady) {
+            value = null
+            if (pageReady && item.video.isBlank()) value = resolveMotion?.invoke(item)
+        }
+        LaunchedEffect(pageReady) { if (!pageReady) playingMotion = false }
 
         val density = LocalDensity.current
         val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -307,7 +330,7 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (morphing) 0f else 1f }.recordBackdrop(mediaBackdrop), beyondViewportPageCount = 0) { page ->
                 val picture = media[page]
                 if (picture.video.isNotBlank()) {
-                    if (page == pager.settledPage && !pager.isScrollInProgress && !closing) key(picture.video) {
+                    if (pageReady && page == readyPage && !closing && !preparingReturn && !morphing) key(picture.video) {
                         LucentVideo(listOf(VideoSource("自动", picture.video)), Modifier.fillMaxSize(), autoplay = true, title = picture.description,
                             onControlsHeight = { videoControlsHeight = it }, onControlsVisibilityChanged = { showControls = it },
                             onFullscreenChanged = { videoFullscreen = it },
@@ -322,8 +345,8 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
                     var pan by remember(page) { mutableStateOf(Offset.Zero) }
                     val highRes = rememberGalleryHiResState(picture.url)
                     SideEffect {
-                        if (page == pager.currentPage && currentOriginalState !== highRes)
-                            currentOriginalState = highRes
+                        if (page == committedPage && layoutOriginalState !== highRes)
+                            layoutOriginalState = highRes
                     }
                     var displayedBitmap by remember(page) { mutableStateOf(firstBitmap) }
                     var fullImageReady by remember(page, picture.url) { mutableStateOf(false) }
@@ -389,7 +412,7 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
                                     originalLoader = originalLoader,
                                     preserveHdr = picture.hdr || GalleryHdrRegistry.observeHdr(picture.url),
                                     active = page == pager.currentPage && !morphing && !closing)
-                                if (page == pager.currentPage && liveUrl != null && !closing && !morphing)
+                                if (pageReady && page == readyPage && liveUrl != null && !closing && !morphing)
                                     LivePhotoLayer(liveUrl!!, playingMotion, onError = { playingMotion = false; motionError = true },
                                         onStopped = { playingMotion = false }, modifier = Modifier.fillMaxSize())
 
@@ -400,17 +423,18 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
             }
             flight?.let { GalleryFlightImage(it, viewport.topLeft, motion.position) }
             val chrome = showControls && !videoFullscreen && !morphing && !closing && dragFraction == 0f
-            val desiredVideoThumbnail = settledItem.video.isNotBlank()
-            var videoThumbnail by remember { mutableStateOf(desiredVideoThumbnail) }
-            LaunchedEffect(desiredVideoThumbnail, thumbnailScrolling) {
-                if (!thumbnailScrolling) videoThumbnail = desiredVideoThumbnail
-            }
+            val layoutItem = media[committedPage]
+            val videoThumbnail = layoutItem.video.isNotBlank()
+            val layoutHdr = layoutItem.hdr || GalleryHdrRegistry.observeHdr(layoutItem.url)
+            val stripVisible = media.size > 1 && !(landscape && videoThumbnail)
+            val stripBottom = if (videoThumbnail && videoControlsHeight > 0)
+                with(density) { videoControlsHeight.toDp() } + 8.dp else 32.dp
             val bottomInsets = WindowInsets.navigationBarsIgnoringVisibility.union(WindowInsets.displayCutout)
                 .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
             if (chrome) Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 GalleryGlassButton(Icons.AutoMirrored.Outlined.ArrowBack, "返回", click = ::close)
                 Spacer(Modifier.weight(1f))
-                if (liveUrl != null) {
+                if (pageReady && liveUrl != null) {
                     val pill = RoundedCornerShape(20.dp)
                     val textColor = if (playingMotion) Color.Black else Color.White
                     val background by animateColorAsState(if (playingMotion) Color.White else Color.Black.copy(alpha = .54f), tween(250), label = "live-background")
@@ -428,30 +452,24 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
                 Spacer(Modifier.weight(1f))
                 GalleryGlassButton(Icons.Rounded.Download, "下载", enabled = !saving, busy = saving) { save(item) }
             }
-            if (chrome && hasHdr && item.video.isBlank()) HdrBadge(Modifier.align(Alignment.BottomEnd).windowInsetsPadding(bottomInsets)
+            if (chrome && layoutHdr && !videoThumbnail) HdrBadge(Modifier.align(Alignment.BottomEnd).windowInsetsPadding(bottomInsets)
                 .padding(end = 16.dp, bottom = if (media.size > 1) 110.dp else 24.dp))
             if (motionError && chrome) Text("动态照片播放失败", Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .7f), RoundedCornerShape(12.dp)).padding(12.dp), color = Color.White)
             // The original-file action follows the same glass preference as the top buttons.
             // Center it just above the 64dp filmstrip (or above the bottom inset when alone).
-            if (chrome && item.video.isBlank()) {
-                val highResState = currentOriginalState?.takeIf { it.url == item.url }
-                val stripVisible = media.size > 1 && !(landscape && videoThumbnail)
-                val stripBottom = if (videoThumbnail && videoControlsHeight > 0)
-                    with(density) { videoControlsHeight.toDp() } + 8.dp else 32.dp
+            if (chrome && !videoThumbnail) {
                 Box(
                     Modifier.align(Alignment.BottomCenter)
                         .windowInsetsPadding(bottomInsets)
                         .padding(bottom = galleryOriginalPillBottomMargin(stripVisible, stripBottom)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    GalleryOriginalPill(highResState, hasHdr)
+                    GalleryOriginalPill(layoutOriginalState, layoutHdr, interactive = pageReady)
                 }
             }
-            if (chrome && media.size > 1 && !(landscape && videoThumbnail)) GalleryThumbnails(media, pager,
+            if (chrome && stripVisible) GalleryThumbnails(media, pager, thumbnails, mainDrag, thumbnailDrag,
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(bottomInsets)
-                    .padding(start = 12.dp, end = 12.dp, bottom = if (videoThumbnail && videoControlsHeight > 0)
-                        with(density) { videoControlsHeight.toDp() } + 8.dp else 32.dp),
-                onScrolling = { thumbnailScrolling = it }, onUserDrag = { playingMotion = false },
+                    .padding(start = 12.dp, end = 12.dp, bottom = stripBottom),
                 onThumbnailReady = { index, bitmap ->
                     if (!bitmap.isRecycled) {
                         filmstripBitmaps[index] = bitmap
@@ -473,6 +491,10 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
 
 private fun galleryRatio(media: GalleryMedia): Float = if (media.width > 0 && media.height > 0) media.width.toFloat() / media.height else 1f
 
+internal fun galleryPlaybackCandidate(
+    page: Int, settledPage: Int, offset: Float, mainMoving: Boolean, stripMoving: Boolean,
+): Int? = page.takeIf { !mainMoving && !stripMoving && page == settledPage && offset == 0f }
+
 internal fun galleryThumbnailOffsetToRequest(
     thumbnailOffset: Float,
     pagerOffset: Float,
@@ -486,21 +508,14 @@ internal fun galleryThumbnailOffsetToRequest(
 }
 
 @Composable
-internal fun GalleryThumbnails(media: List<GalleryMedia>, pager: androidx.compose.foundation.pager.PagerState, modifier: Modifier,
-    onScrolling: (Boolean) -> Unit, onUserDrag: () -> Unit = {},
+internal fun GalleryThumbnails(media: List<GalleryMedia>, pager: androidx.compose.foundation.pager.PagerState,
+    thumbnails: LazyListState, mainDrag: State<Boolean>, thumbnailDrag: State<Boolean>, modifier: Modifier,
     onThumbnailReady: (Int, Bitmap) -> Unit = { _, _ -> }) {
-    val thumbnails = rememberLazyListState(pager.currentPage)
-    val dragged by thumbnails.interactionSource.collectIsDraggedAsState()
-    val mainDragged by pager.interactionSource.collectIsDraggedAsState()
+    val dragged by thumbnailDrag
+    val mainDragged by mainDrag
     var scrollOwner by remember { mutableIntStateOf(1) }
     val scope = rememberCoroutineScope()
     val tick = reviewPulse()
-    val userDrag by rememberUpdatedState(onUserDrag)
-    LaunchedEffect(dragged) { if (dragged) userDrag() }
-    LaunchedEffect(dragged, thumbnails.isScrollInProgress, scrollOwner) {
-        onScrolling(scrollOwner == 2 && (dragged || thumbnails.isScrollInProgress))
-    }
-    DisposableEffect(Unit) { onDispose { onScrolling(false) } }
     LaunchedEffect(dragged, mainDragged) {
         if (dragged) { scrollOwner = 2; pager.stopScroll() }
         else if (mainDragged) { scrollOwner = 1; thumbnails.stopScroll() }

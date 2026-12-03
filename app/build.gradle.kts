@@ -3,7 +3,7 @@ val unsignedCi = providers.environmentVariable("WEBALBUM_UNSIGNED_CI").orNull ==
 android {
     namespace = "com.webdav.album"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
-    defaultConfig { applicationId = "com.webdav.album"; minSdk = 26; targetSdk = 36; versionCode = 50; versionName = "1.5.12"; ndk { abiFilters += "arm64-v8a" } }
+    defaultConfig { applicationId = "com.webdav.album"; minSdk = 26; targetSdk = 36; versionCode = 51; versionName = "1.5.13"; ndk { abiFilters += "arm64-v8a" } }
     signingConfigs { create("release") { storeFile = file(providers.environmentVariable("WEBALBUM_KEYSTORE").getOrElse("missing.p12")); storePassword = providers.environmentVariable("WEBALBUM_KEY_PASSWORD").orNull; keyAlias = "infinitycm"; keyPassword = providers.environmentVariable("WEBALBUM_KEY_PASSWORD").orNull; storeType = "PKCS12" } }
     buildTypes { release { if (!unsignedCi) signingConfig = signingConfigs.getByName("release"); isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
