@@ -86,10 +86,10 @@ fun LucentIcon(
 fun LucentHeader(title:String,onBack:(()->Unit)?=null,actions:@Composable RowScope.()->Unit={},onTitleDoubleTap:(()->Unit)?=null,glass:Boolean=false) {
  val colors = MaterialTheme.colorScheme
  val style = LocalLucentStyle.current
- val liquid = glass && style.glass && LocalBackdrop.current != null
+ val liquid = glass && style.glass && android.os.Build.VERSION.SDK_INT >= 33 && LocalBackdrop.current != null
  val foreground = galleryGlassForeground()
- val surface = if (liquid) Modifier.galleryGlassSurface(RoundedCornerShape(0.dp), colors.background, if (style.translucent) .70f else .92f)
-     else Modifier.frostedBackdrop(colors.background)
+ val surface = if (liquid) Modifier.glassHeaderBackdrop(colors.background, style.translucent)
+     else Modifier.frostedBackdrop(colors.background, showBorder = false)
  val insets = if (glass) Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)))
      .pointerInput(Unit) { detectTapGestures { } } else Modifier.statusBarsPadding()
  Box(surface.then(insets)) {

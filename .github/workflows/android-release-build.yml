@@ -2,7 +2,7 @@ name: Android ARM64 release build
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/preview-lucent-headers]
   workflow_dispatch:
 
 permissions:
