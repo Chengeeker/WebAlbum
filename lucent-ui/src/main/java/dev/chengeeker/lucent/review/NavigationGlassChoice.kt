@@ -26,9 +26,11 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.DialogWindowProvider
+import dev.chengeeker.glass.rememberGlassStore
+import dev.chengeeker.glass.GlassEditorWindow
+import androidx.compose.runtime.saveable.rememberSaveable
 import dev.chengeeker.lucent.R
 
-// One reference implementation in all ten apps; host settings supply only scale, color and persistence.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NavigationGlassChoice(
@@ -37,7 +39,13 @@ fun NavigationGlassChoice(
     hapticsEnabled: Boolean = true,
     onSelect: (Boolean) -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
+    val model = rememberGlassStore()
+    var open by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val custom = model.enabled
+    val activeName = model.activeGlassPreset()?.name
+    val presets = model.glassPresets()
+    if (editing) GlassEditorWindow(model, hapticsEnabled) { editing = false }
     val view = LocalView.current
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -79,7 +87,7 @@ fun NavigationGlassChoice(
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     GlassChoiceText("液态玻璃样式", style = typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    GlassChoiceText(if (translucent) "经典玻璃" else "通透磨砂", style = typography.bodyMedium,
+                    GlassChoiceText(activeName ?: if (custom) "自定义" else if (translucent) "经典玻璃" else "通透磨砂", style = typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.width(16.dp))
@@ -97,21 +105,29 @@ fun NavigationGlassChoice(
                     GlassChoiceText("液态玻璃样式", style = typography.headlineSmall)
                 },
                 text = {
-                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).selectableGroup()) {
-                        listOf(false, true).forEach { clear ->
-                            Row(Modifier.testTag("glass-choice-row-$clear").fillMaxWidth().heightIn(min = 72.dp)
-                                .selectable(selected = translucent == clear, role = Role.RadioButton,
-                                    interactionSource = remember { MutableInteractionSource() }, indication = null,
-                                    onClick = { feedback(); onSelect(clear); open = false })
-                                .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    GlassChoiceText(if (clear) "经典玻璃" else "通透磨砂", style = typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface)
-                                    GlassChoiceText(if (clear) "更多背景透出，对比度更低" else "底色更厚实，可读性更高",
-                                        style = typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val limit = if (presets.isEmpty()) 360.dp else
+                        (configuration.screenHeightDp.dp - 240.dp).coerceIn(240.dp, 540.dp)
+                    Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState()).selectableGroup()) {
+                        GlassChoiceRow("false", "通透磨砂", "底色更厚实，可读性更高", !custom && !translucent) {
+                            feedback(); model.disableGlassPreset { onSelect(false); open = false }
+                        }
+                        GlassChoiceRow("true", "经典玻璃", "更多背景透出，对比度更低", !custom && translucent) {
+                            feedback(); model.disableGlassPreset { onSelect(true); open = false }
+                        }
+                        val hint = if (presets.isEmpty()) "调整折射、色散、模糊和高光" else "调整参数或管理已存方案"
+                        GlassChoiceRow("custom", "自定义", hint, custom && activeName == null) {
+                            feedback()
+                            model.saveCustomGlass(model.glassSettings())
+                            open = false
+                            editing = true
+                        }
+                        if (presets.isNotEmpty()) {
+                            GlassChoiceText("我的方案", Modifier.padding(top = 16.dp, bottom = 4.dp),
+                                style = typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            presets.forEachIndexed { index, preset ->
+                                GlassChoiceRow("preset-$index", preset.name, preset.summary, activeName == preset.name) {
+                                    feedback(); model.applyGlassPreset(preset.name) { open = false }
                                 }
-                                Spacer(Modifier.width(16.dp))
-                                RadioButton(translucent == clear, null, modifier = Modifier.testTag("glass-choice-radio-$clear"))
                             }
                         }
                     }
@@ -119,6 +135,21 @@ fun NavigationGlassChoice(
                 confirmButton = { GlassChoiceTextButton(onClick = { feedback(); open = false }) { GlassChoiceText("取消") } },
             )
         }
+    }
+}
+
+@Composable
+private fun GlassChoiceRow(tag: String, title: String, summary: String, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.testTag("glass-choice-row-$tag").fillMaxWidth().heightIn(min = 72.dp)
+        .selectable(selected = selected, role = Role.RadioButton,
+            interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+        .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            GlassChoiceText(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            GlassChoiceText(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(16.dp))
+        RadioButton(selected, null, modifier = Modifier.testTag("glass-choice-radio-$tag"))
     }
 }
 
@@ -131,4 +162,3 @@ private fun GlassChoiceIcon(data: String, color: Color) {
 // Material Symbols rounded, Apache-2.0; paths retained from Google's material-design-icons.
 private const val GLASS_CHOICE_BLUR = "M6 13c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1zm0 4c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1zm0-8c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1zm-3 .5c-.28 0-.5.22-.5.5s.22.5.5.5.5-.22.5-.5-.22-.5-.5-.5zM6 5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1zm15 5.5c.28 0 .5-.22.5-.5s-.22-.5-.5-.5-.5.22-.5.5.22.5.5.5zM14 7c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0-3.5c.28 0 .5-.22.5-.5s-.22-.5-.5-.5-.5.22-.5.5.22.5.5.5zm-11 10c-.28 0-.5.22-.5.5s.22.5.5.5.5-.22.5-.5-.22-.5-.5-.5zm7 7c-.28 0-.5.22-.5.5s.22.5.5.5.5-.22.5-.5-.22-.5-.5-.5zm0-17c.28 0 .5-.22.5-.5s-.22-.5-.5-.5-.5.22-.5.5.22.5.5.5zM10 7c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0 5.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm8 .5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1zm0 4c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1zm0-8c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1zm0-4c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1zm3 8.5c-.28 0-.5.22-.5.5s.22.5.5.5.5-.22.5-.5-.22-.5-.5-.5zM14 17c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1zm0 3.5c-.28 0-.5.22-.5.5s.22.5.5.5.5-.22.5-.5-.22-.5-.5-.5zm-4-12c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm0 8.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1zm4-4.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm0-4c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5z"
 private const val GLASS_CHOICE_CHEVRON = "M9.29 6.71c-.39.39-.39 1.02 0 1.41L13.17 12l-3.88 3.88c-.39.39-.39 1.02 0 1.41.39.39 1.02.39 1.41 0l4.59-4.59c.39-.39.39-1.02 0-1.41L10.7 6.7c-.38-.38-1.02-.38-1.41.01z"
-

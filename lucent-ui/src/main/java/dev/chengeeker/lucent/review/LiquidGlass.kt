@@ -1,6 +1,8 @@
 // Adapted from Review, Copyright 2026 Chengeeker, MIT.
 package dev.chengeeker.lucent.review
 
+import dev.chengeeker.glass.controlLens
+import dev.chengeeker.glass.currentGlass
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -62,6 +64,13 @@ fun configureGlass(shader: RuntimeShader, size: androidx.compose.ui.geometry.Siz
 fun Modifier.liquidBackdrop(tint: Color, indicator: Boolean = false, pressed: Float = 0f,
     blur: Dp = if (indicator) 0.dp else 2.dp, opacity: Float = 1f, source: ReviewBackdrop? = LocalBackdrop.current,
     button: Boolean = false, plainButton: Boolean = false): Modifier {
+    if (button && source != null && dev.chengeeker.lucent.LocalLucentStyle.current.glass) {
+        val custom = currentGlass()
+        if (custom != null) {
+            val page = remember(source) { NavigationBackdrop(source.layer, { source.origin }, Color.Black) }
+            return controlLens(custom, page, tint.copy(alpha = tint.alpha * opacity))
+        }
+    }
     val context = LocalContext.current
     val shader = remember { if (Build.VERSION.SDK_INT >= 33) runCatching { glassShader(context) }.getOrNull() else null }
     if (shader == null) return clip(RoundedCornerShape(50)).frostedBackdrop(tint.copy(alpha = tint.alpha * opacity), panel = true, blur = blur, panelAlpha = tint.alpha * opacity)

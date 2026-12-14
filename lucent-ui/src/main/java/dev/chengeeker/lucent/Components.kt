@@ -1,4 +1,5 @@
 package dev.chengeeker.lucent
+import dev.chengeeker.glass.currentGlass
 import dev.chengeeker.lucent.review.*
 import androidx.compose.material.icons.outlined.*
 
@@ -89,7 +90,8 @@ fun LucentHeader(title:String,onBack:(()->Unit)?=null,actions:@Composable RowSco
  val liquid = glass && style.glass && android.os.Build.VERSION.SDK_INT >= 33 && LocalBackdrop.current != null
  val foreground = galleryGlassForeground()
  val surface = if (liquid) Modifier.glassHeaderBackdrop(colors.background, style.translucent)
-     else Modifier.frostedBackdrop(colors.background, showBorder = false)
+     else Modifier.frostedBackdrop(colors.background,
+         blur = if (glass && style.glass) currentGlass()?.blur?.dp ?: 20.dp else 20.dp, showBorder = false)
  val insets = if (glass) Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)))
      .pointerInput(Unit) { detectTapGestures { } } else Modifier.statusBarsPadding()
  Box(surface.then(insets)) {

@@ -1,5 +1,6 @@
 package com.webdav.album
 
+import dev.chengeeker.glass.currentGlass
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -969,7 +970,7 @@ private fun BrowseMusicCard(backdrop: ReviewBackdrop?, content: @Composable () -
         CompositionLocalProvider(LocalBackdrop provides backdrop) {
             Box(spacing.fillMaxWidth()
                 .galleryGlassSurface(shape, MaterialTheme.colorScheme.surfaceContainerHigh,
-                    if (style.translucent) .64f else .90f, sampleBackdrop = backdrop != null)
+                    if (style.translucent || (style.glass && currentGlass() != null)) .64f else .90f, sampleBackdrop = backdrop != null)
                 .clip(shape)) { content() }
         }
     }

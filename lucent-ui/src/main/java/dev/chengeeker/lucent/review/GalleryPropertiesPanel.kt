@@ -1,5 +1,6 @@
 package dev.chengeeker.lucent.review
 
+import dev.chengeeker.glass.currentGlass
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -69,7 +70,7 @@ fun BoxScope.GalleryPropertiesPanel(
                     .then(if (style.motion) Modifier.animateEnterExit(
                         slideInVertically(tween(200)) { it }, slideOutVertically(tween(160)) { it }) else Modifier)
                     .galleryGlassSurface(shape, MaterialTheme.colorScheme.surfaceContainerHigh,
-                        if (style.translucent) .76f else .92f)
+                        if (style.translucent || (style.glass && currentGlass() != null)) .76f else .92f)
                     .clip(shape).pointerInput(Unit) { detectTapGestures { } }
                     .then(if (state.targetState) Modifier.semantics { paneTitle = title } else Modifier.clearAndSetSemantics { })
                     .focusRequester(focus)

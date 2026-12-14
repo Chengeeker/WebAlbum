@@ -31,7 +31,7 @@ import dev.chengeeker.lucent.review.LocalBackdrop
  * Exact GPU backdrop capture strategy from Review's BackdropNavigation.kt.
  * Sample only the WebAlbum page layer UNDER the mini player; never itself.
  */
-private class ReviewMiniSource(
+internal class ReviewMiniSource(
     val layer: GraphicsLayer,
     val origin: () -> Offset,
     val background: Color,

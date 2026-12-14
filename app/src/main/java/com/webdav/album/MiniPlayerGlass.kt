@@ -1,5 +1,8 @@
 package com.webdav.album
 
+import dev.chengeeker.glass.controlLens
+import dev.chengeeker.glass.currentGlass
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +60,7 @@ internal fun rememberMiniPlayerGlassTokens(): MiniPlayerGlassTokens {
     val style = LocalLucentStyle.current
     val dark = colors.background.luminance() < .5f
     return miniPlayerGlassTokens(
-        style.glass, style.translucent, dark,
+        style.glass, style.translucent || (style.glass && currentGlass() != null), dark,
         colors.surfaceContainerHigh, colors.onSurface, colors.onSurfaceVariant,
     )
 }
@@ -78,6 +81,13 @@ internal fun Modifier.miniPlayerGlassBackground(tokens: MiniPlayerGlassTokens): 
     // The Backdrop library owns the contour; never clip before sampling
     // or draw a competing external stroke.
     val base = shadow(tokens.shadow, shape, clip = false)
+    val custom = currentGlass()
+    val behind = dev.chengeeker.lucent.review.LocalBackdrop.current
+    if (custom != null && behind != null) {
+        val scene = MaterialTheme.colorScheme.background
+        val source = remember(behind, scene) { ReviewMiniSource(behind.layer, { behind.origin }, scene) }
+        return base.controlLens(custom, source, tokens.fill, shape)
+    }
     return if (android.os.Build.VERSION.SDK_INT >= 33) {
         base.reviewMiniPlayerBackdrop(
             dark = dark,
