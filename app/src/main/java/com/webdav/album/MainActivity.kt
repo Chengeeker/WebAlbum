@@ -736,7 +736,7 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                 topInset = headerHeight,
                 failed = folderError != null,
                 enabled = !selecting && path == folders && !menuVisible,
-                resetKey = path,
+                resetKey = path to (path == folders),
             ) {
             LazyVerticalGrid(columns = GridCells.Fixed(gridUnits), state = gridState,
                 modifier = Modifier.fillMaxSize().pointerInput(path, mediaItems, loading) {

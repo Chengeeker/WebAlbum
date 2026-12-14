@@ -38,6 +38,11 @@ import kotlinx.coroutines.yield
 
 private enum class RefreshPhase { Idle, Loading, Success, Failure }
 
+private class RefreshSession {
+    var phase by mutableStateOf(RefreshPhase.Idle)
+    var updated by mutableStateOf<String?>(null)
+}
+
 /** The page owns the operation. Only an accepted pull may move its content. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,13 +60,12 @@ fun ReadingRefresh(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val pull = key(resetKey) { rememberPullToRefreshState() }
-    var phase by remember(resetKey) { mutableStateOf(RefreshPhase.Idle) }
-    var updated by remember(resetKey) { mutableStateOf<String?>(null) }
+    val session = remember(resetKey) { RefreshSession() }
     val busy by rememberUpdatedState(isRefreshing)
     val error by rememberUpdatedState(failed)
     val showResult by rememberUpdatedState(reportResult)
-    val active = phase != RefreshPhase.Idle
-    LaunchedEffect(resetKey, active) {
+    val active = session.phase != RefreshPhase.Idle
+    LaunchedEffect(session, active) {
         if (!active) return@LaunchedEffect
         // The host can start the request in a LaunchedEffect or finish it in one frame.
         withFrameNanos { }
@@ -69,14 +73,14 @@ fun ReadingRefresh(
         withFrameNanos { }
         snapshotFlow { busy }.first { !it }
         if (showResult) {
-            if (error) phase = RefreshPhase.Failure
+            if (error) session.phase = RefreshPhase.Failure
             else {
-                updated = SimpleDateFormat("H:mm", Locale.getDefault()).format(Date())
-                phase = RefreshPhase.Success
+                session.updated = SimpleDateFormat("H:mm", Locale.getDefault()).format(Date())
+                session.phase = RefreshPhase.Success
             }
             delay(1000)
         }
-        phase = RefreshPhase.Idle
+        session.phase = RefreshPhase.Idle
     }
     val height = if (compact) 52.dp else 70.dp
     val px = with(LocalDensity.current) { height.toPx() }
@@ -86,8 +90,8 @@ fun ReadingRefresh(
     Box(modifier.clipToBounds().pullToRefresh(
         isRefreshing = active, state = pull, enabled = allowed || active, threshold = height,
         onRefresh = {
-            if (allowed && phase == RefreshPhase.Idle) {
-                phase = RefreshPhase.Loading
+            if (allowed && session.phase == RefreshPhase.Idle) {
+                session.phase = RefreshPhase.Loading
                 onRefresh()
             }
         },
@@ -95,14 +99,14 @@ fun ReadingRefresh(
         // Do not remeasure a list or grid on every pointer move.
         Box(Modifier.graphicsLayer { translationY = pull.distanceFraction * px },
             contentAlignment = contentAlignment, content = content)
-        if (pulling || active) {
+        if (pulling || active) key(session) {
             Box(Modifier.matchParentSize().padding(top = topInset).clipToBounds()) {
                 Box(Modifier.fillMaxWidth().height(height).graphicsLayer {
                     val distance = pull.distanceFraction
                     translationY = ((distance - 1f) * px).coerceAtMost(0f) / 2f
                     alpha = distance.coerceIn(0f, 1f)
                 }, contentAlignment = Alignment.Center) {
-                    RefreshStatus(phase, armed, if (compact) null else updated)
+                    RefreshStatus(session.phase, armed, if (compact) null else session.updated)
                 }
             }
         }

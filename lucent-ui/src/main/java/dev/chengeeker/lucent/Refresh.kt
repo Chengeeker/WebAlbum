@@ -15,7 +15,7 @@ fun LucentRefresh(
     content: @Composable BoxScope.() -> Unit,
 ) {
     LucentRefresh(refreshing, onRefresh,
-        WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp, content)
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp, content = content)
 }
 
 @Composable
@@ -23,8 +23,9 @@ fun LucentRefresh(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     topInset: Dp,
+    resetKey: Any? = Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
     ReadingRefresh(refreshing, hapticClick(onRefresh), Modifier.fillMaxSize(),
-        topInset = topInset, content = content)
+        topInset = topInset, resetKey = resetKey, content = content)
 }
