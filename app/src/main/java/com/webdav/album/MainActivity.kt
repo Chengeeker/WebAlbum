@@ -633,7 +633,9 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
         val audioTapTick = reviewHaptic()
         val selectionTick = reviewHaptic(ReviewHapticKind.SELECTION)
         val titleTick = reviewHaptic()
-        val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+        // The fullscreen gallery can hide the status bar in this same window.
+        @OptIn(ExperimentalLayoutApi::class)
+        val topInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)

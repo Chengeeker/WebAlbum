@@ -145,9 +145,13 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
     val closing = motion.returning
     val preparingFlight = openingAnchor != null && openingImage != null && motion.position == 0f && !closing
     val morphing = preparingFlight || (flight != null && (motion.position < 1f || closing))
-    DisposableEffect(flight?.source) {
-        val source = flight?.source
-        source?.covered = true
+    DisposableEffect(flight) {
+        val active = flight
+        val source = active?.source
+        if (active != null) {
+            active.source.retainedHeight = active.anchor.retainedHeight
+            active.source.covered = true
+        }
         onDispose { source?.covered = false }
     }
     LaunchedEffect(motion.position == 1f, closing) {
@@ -421,7 +425,10 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
                     }
                 }
             }
-            flight?.let { GalleryFlightImage(it, viewport.topLeft, motion.position) }
+            // Keep the touch target alive through the handoff, but never cover a restored source.
+            flight?.let {
+                if (motion.position > 0f || it.source.covered) GalleryFlightImage(it, viewport.topLeft, motion.position)
+            }
             val chrome = showControls && !videoFullscreen && !morphing && !closing && dragFraction == 0f
             val layoutItem = media[committedPage]
             val videoThumbnail = layoutItem.video.isNotBlank()
