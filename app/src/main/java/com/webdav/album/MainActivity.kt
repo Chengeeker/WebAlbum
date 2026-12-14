@@ -49,9 +49,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
@@ -732,17 +729,14 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
         }) {
             val gridUnits = (1..20).first { it % columns == 0 && it % folderColumns == 0 }
             val mediaStart = folderItems.size + if (folderItems.isNotEmpty() && mediaItems.isNotEmpty()) 1 else 0
-            val refreshState = rememberPullToRefreshState()
-            val refreshing = loading && path == folders
-            PullToRefreshBox(
-                isRefreshing = refreshing,
+            dev.chengeeker.refresh.ReadingRefresh(
+                isRefreshing = loading && path == folders,
                 onRefresh = { if (!loading && path == folders) { titleTick(); onRefresh() } },
                 modifier = Modifier.fillMaxSize(),
-                state = refreshState,
-                indicator = {
-                    PullToRefreshDefaults.Indicator(state = refreshState, isRefreshing = refreshing,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
-                },
+                topInset = headerHeight,
+                failed = folderError != null,
+                enabled = !selecting && path == folders && !menuVisible,
+                resetKey = path,
             ) {
             LazyVerticalGrid(columns = GridCells.Fixed(gridUnits), state = gridState,
                 modifier = Modifier.fillMaxSize().pointerInput(path, mediaItems, loading) {
@@ -947,6 +941,9 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                             }
                         }
                     }
+                }
+                if (loading && list.isEmpty() && path == folders) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text("正在读取文件夹", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (!loading && folderError != null && path == folders) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     LucentCard { Column(Modifier.padding(16.dp)) { Text("无法读取文件夹", style = MaterialTheme.typography.titleMedium); Text(folderError, color = MaterialTheme.colorScheme.error); LucentAction("重试", onClick = onRefresh) } }
