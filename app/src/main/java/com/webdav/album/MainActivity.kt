@@ -443,7 +443,8 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                 }
                 "settings" -> SettingsHome(prefs, connection, lock, ::back, ::open)
                 "about" -> AboutWebAlbumPage(::back)
-                "musicSettings" -> MusicSettingsPage(prefs, ::back, ::requestMusicNotification, miniVisible)
+                "musicSettings" -> MusicSettingsPage(prefs, miniVisible, ::back, ::requestMusicNotification) { open("musicLyrics") }
+                "musicLyrics" -> LyricSettingsPage(prefs, miniVisible, ::back)
                 "appearance" -> AppearancePage(prefs, locked, ::back, ::open)
                 "columns" -> ColumnsPage(prefs, false, ::back)
                 "folderColumns" -> ColumnsPage(prefs, true, ::back)

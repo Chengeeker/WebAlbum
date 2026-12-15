@@ -3,6 +3,7 @@ package com.webdav.album
 import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -11,7 +12,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -78,13 +82,14 @@ internal fun MusicToolSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(tool.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                IconButton(onClick = hapticClick(dismiss)) { Icon(Icons.Rounded.Close, "关闭") }
-            }
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(tool.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            IconButton(onClick = hapticClick(dismiss)) { Icon(Icons.Rounded.Close, "关闭") }
+        }
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)) {
             when (tool) {
                 MusicTool.TIMER -> SleepTimerControls(music, dismiss)
                 MusicTool.SOUND -> MusicSoundControls(music, prefs)
@@ -109,11 +114,12 @@ private fun SleepTimerControls(music: WebAlbumMusicPlayback, dismiss: () -> Unit
             LucentAction("取消定时", { music.cancelSleepTimer(); dismiss() }, primary = false)
         }
     }
-    MusicAdjustment("时长", minutes, 1..120, { "$it 分钟" }) { minutes = it }
-    MusicPresets(listOf(15, 30, 45, 60), minutes, { "$it 分钟" }) { minutes = it }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MusicAdjustment("时长", minutes, 1..120, { "$it 分钟" }) { minutes = it }
+        MusicPresets(listOf(15, 30, 45, 60), minutes, { "$it 分钟" }) { minutes = it }
+    }
     LucentCard {
-        LucentToggle("播完当前歌曲再暂停", finish, { finish = it },
-            "到时继续播放至曲末，期间切歌会暂停", icon = Icons.Rounded.Timer)
+        LucentToggle("到时播完当前歌曲", finish, { finish = it })
     }
     var failed by remember { mutableStateOf(false) }
     if (failed) Text("请先播放一首歌曲，再开启定时。", color = MaterialTheme.colorScheme.error)
@@ -130,8 +136,10 @@ private fun MusicSoundControls(music: WebAlbumMusicPlayback, prefs: AlbumPrefere
     val speed = (state.speed * 20).roundToInt().coerceIn(10, 40)
     val label: (Int) -> String = { "${it / 20f}×" }
     val setSpeed: (Int) -> Unit = { scope.launch { music.setSpeed(it / 20f) } }
-    MusicAdjustment("播放速度", speed, 10..40, label, setSpeed)
-    MusicPresets(listOf(10, 15, 20, 25, 30, 40), speed, label, setSpeed)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MusicAdjustment("播放速度", speed, 10..40, label, onChange = setSpeed)
+        MusicPresets(listOf(10, 15, 20, 25, 30, 40), speed, label, setSpeed)
+    }
     MusicAdjustment("音调", music.pitchSemitones, -12..12, {
         when {
             it == 0 -> "原调"
@@ -140,8 +148,7 @@ private fun MusicSoundControls(music: WebAlbumMusicPlayback, prefs: AlbumPrefere
         }
     }) { scope.launch { music.setPitchSemitones(it) } }
     LucentCard {
-        LucentToggle("跳过静音", prefs.musicSkipSilence, prefs::updateMusicSkipSilence,
-            "缩短音频中较长的安静片段", icon = Icons.Rounded.VolumeOff)
+        LucentToggle("跳过静音", prefs.musicSkipSilence, prefs::updateMusicSkipSilence)
     }
     LucentAction("恢复原速和原调", {
         scope.launch { music.setSpeed(1f); music.setPitchSemitones(0) }
@@ -153,65 +160,98 @@ private fun MusicSoundControls(music: WebAlbumMusicPlayback, prefs: AlbumPrefere
 internal fun LyricOffsetSetting(prefs: AlbumPreferences) {
     LucentCard {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            MusicAdjustment("歌词时间校准", prefs.musicLyricOffsetMs / 100, -50..50, {
+            MusicAdjustment("全局歌词校时", prefs.musicLyricOffsetMs / 100, -50..50, {
                 when {
                     it == 0 -> "同步"
                     it > 0 -> "提前 ${it / 10f} 秒"
                     else -> "延后 ${-it / 10f} 秒"
                 }
-            }) { prefs.updateMusicLyricOffsetMs(it * 100) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("适用于所有带时间轴的歌词，每次微调 0.1 秒", Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LucentAction("重置", { prefs.updateMusicLyricOffsetMs(0) },
-                    primary = false, enabled = prefs.musicLyricOffsetMs != 0)
-            }
+            }, onReset = { prefs.updateMusicLyricOffsetMs(0) }) { prefs.updateMusicLyricOffsetMs(it * 100) }
         }
     }
 }
 
 // Only commit the final slider value. This avoids media commands and preference
 // writes on every pointer sample while keeping the label responsive.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicAdjustment(
-    title: String, value: Int, range: IntRange, label: (Int) -> String, onChange: (Int) -> Unit,
+    title: String, value: Int, range: IntRange, label: (Int) -> String,
+    onReset: (() -> Unit)? = null, onChange: (Int) -> Unit,
 ) {
     var draft by remember(value) { mutableStateOf<Int?>(null) }
     val current = draft ?: value
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Text(label(current), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = hapticClick { onChange(current - 1) }, enabled = current > range.first) {
-            Icon(Icons.Rounded.Remove, "减少$title")
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(label(current), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (onReset != null) {
+                IconButton(onClick = hapticClick(onReset), enabled = current != 0) {
+                    Icon(Icons.Rounded.Restore, "重置歌词时间")
+                }
+            }
         }
-        Slider(value = current.toFloat(), valueRange = range.first.toFloat()..range.last.toFloat(),
-            steps = range.last - range.first - 1,
-            modifier = Modifier.weight(1f).semantics {
-                contentDescription = title
-                stateDescription = label(current)
-            },
-            onValueChange = { draft = it.roundToInt().coerceIn(range) },
-            onValueChangeFinished = { draft?.let(onChange); draft = null })
-        IconButton(onClick = hapticClick { onChange(current + 1) }, enabled = current < range.last) {
-            Icon(Icons.Rounded.Add, "增加$title")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = hapticClick { onChange(current - 1) }, enabled = current > range.first) {
+                Icon(Icons.Rounded.Remove, "减少$title")
+            }
+            Slider(value = current.toFloat(), valueRange = range.first.toFloat()..range.last.toFloat(),
+                steps = range.last - range.first - 1,
+                track = { SliderDefaults.Track(sliderState = it, drawTick = { _, _ -> }) },
+                modifier = Modifier.weight(1f).semantics {
+                    contentDescription = title
+                    stateDescription = label(current)
+                },
+                onValueChange = { draft = it.roundToInt().coerceIn(range) },
+                onValueChangeFinished = { draft?.let(onChange); draft = null })
+            IconButton(onClick = hapticClick { onChange(current + 1) }, enabled = current < range.last) {
+                Icon(Icons.Rounded.Add, "增加$title")
+            }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+// Pick a divisor so the last line never has an orphan preset. Reserve the
+// checkmark width even before selection, including at larger font scales.
+internal fun musicPresetColumns(count: Int, widthDp: Float, fontScale: Float): Int {
+    val minWidth = 36f + 50f * fontScale
+    return (count downTo 1).firstOrNull { columns ->
+        count % columns == 0 && columns * minWidth + (columns - 1) * 8f <= widthDp
+    } ?: 1
+}
+
 @Composable
 private fun MusicPresets(
     values: List<Int>, current: Int, label: (Int) -> String, onChange: (Int) -> Unit,
 ) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        values.forEach { item ->
-            FilterChip(selected = current == item, onClick = hapticClick { onChange(item) },
-                label = { Text(label(item)) },
-                leadingIcon = if (current == item) {
-                    { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }
-                } else null)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = musicPresetColumns(values.size, maxWidth.value, LocalDensity.current.fontScale)
+        val colors = MaterialTheme.colorScheme
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            values.chunked(columns).forEach { items ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items.forEach { item ->
+                        val selected = current == item
+                        Surface(
+                            selected = selected, onClick = hapticClick { onChange(item) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton },
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+                            contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                        ) {
+                            Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                if (selected) {
+                                    Icon(Icons.Rounded.Check, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                Text(label(item), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

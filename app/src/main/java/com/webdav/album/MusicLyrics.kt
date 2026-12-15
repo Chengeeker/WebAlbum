@@ -28,10 +28,10 @@ data class EmbeddedMusicTags(
 )
 
 enum class MusicKaraokeMode(val key: String, val label: String, val description: String) {
-    OFF("off", "关闭", "仅高亮当前整行，不播放逐字动画"),
-    TIMED("timed", "仅真实逐字", "只有歌词提供逐字时间戳时播放逐字动画"),
-    SONG("song", "拓展同首歌词", "歌曲含真实逐字时间戳时，其余行按行长估算动画"),
-    ALL("all", "拓展全部行（默认）", "所有歌曲都可逐字显示；无时间戳时按行时长估算");
+    OFF("off", "关闭", "只高亮当前行"),
+    TIMED("timed", "仅逐字歌词", "只使用歌词自带的逐字时间"),
+    SONG("song", "补全逐字歌词", "歌曲已有逐字时间时，估算其余行"),
+    ALL("all", "所有歌曲", "没有逐字时间时，按每行时长估算");
     companion object {
         fun from(value: String?): MusicKaraokeMode = entries.firstOrNull { it.key == value } ?: ALL
     }

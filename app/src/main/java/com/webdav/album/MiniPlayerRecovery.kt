@@ -5,9 +5,9 @@ package com.webdav.album
  * dismissing the mini-player never pauses or tears down MediaSession.
  */
 enum class MiniPlayerRecovery(val key: String, val label: String, val description: String) {
-    MANUAL("manual", "手动恢复（默认）", "下滑收起后保持隐藏；可从相册顶栏恢复"),
-    TRACK("track", "切换歌曲时恢复", "自动播放下一首或切换歌曲时重新显示迷你播放器"),
-    RESUME("resume", "切歌或恢复播放时显示", "切换歌曲，或暂停后再次播放时重新显示迷你播放器");
+    MANUAL("manual", "手动", "点顶栏的音乐按钮恢复"),
+    TRACK("track", "切歌时", "包括自动播放下一首"),
+    RESUME("resume", "切歌或续播时", "暂停后继续播放也会恢复");
 
     companion object {
         fun from(key: String?): MiniPlayerRecovery =
