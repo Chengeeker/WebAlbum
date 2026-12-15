@@ -6,7 +6,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
-import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.SystemClock
 import android.view.ViewConfiguration
@@ -28,7 +27,6 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.chengeeker.lucent.review.reviewPulse
@@ -130,7 +128,6 @@ fun LucentVideo(
     var lockCue by remember { mutableStateOf("") }
     var videoRatio by remember(player) { mutableFloatStateOf(0f) }
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val pulse by rememberUpdatedState(reviewPulse())
     val initialBrightness = remember { activity?.window?.attributes?.screenBrightness ?: -1f }
     LaunchedEffect(valid) {
@@ -257,7 +254,8 @@ fun LucentVideo(
     }
     BackHandler(fullscreen) { setFull(false) }
     BoxWithConstraints(modifier.background(Color.Black)) {
-        val showChrome = controls && (!fullscreen || (landscape && maxWidth > maxHeight))
+        // Entering fullscreen does not guarantee rotation in resizable or large windows.
+        val showChrome = controls
         // TextureView can tone-map HDR into SDR; use SurfaceView only for
         // verified HDR tracks while keeping the established SDR overlay path.
         key(hdrVideo) {

@@ -42,9 +42,9 @@ class AlbumPreferences(context: Context) {
         haptics = prefs.getBoolean("haptics", true),
     ))
         private set
-    var columns by mutableIntStateOf(prefs.getInt("columns", 3).coerceIn(1, 5))
+    var columns by mutableIntStateOf(prefs.getInt("columns", 0).coerceIn(0, 5))
         private set
-    var folderColumns by mutableIntStateOf(prefs.getInt("folderColumns", 2).coerceIn(1, 5))
+    var folderColumns by mutableIntStateOf(prefs.getInt("folderColumns", 0).coerceIn(0, 5))
         private set
     var showMediaNames by mutableStateOf(prefs.getBoolean("showMediaNames", false))
         private set
@@ -128,8 +128,8 @@ class AlbumPreferences(context: Context) {
             .putBoolean("motion", value.motion).putBoolean("haptics", value.haptics).commit())
         style = value
     }
-    fun updateColumns(value: Int) { val v = value.coerceIn(1, 5); check(prefs.edit().putInt("columns", v).commit()); columns = v }
-    fun updateFolderColumns(value: Int) { val v = value.coerceIn(1, 5); check(prefs.edit().putInt("folderColumns", v).commit()); folderColumns = v }
+    fun updateColumns(value: Int) { val v = value.coerceIn(0, 5); check(prefs.edit().putInt("columns", v).commit()); columns = v }
+    fun updateFolderColumns(value: Int) { val v = value.coerceIn(0, 5); check(prefs.edit().putInt("folderColumns", v).commit()); folderColumns = v }
     fun updateShowMediaNames(value: Boolean) { check(prefs.edit().putBoolean("showMediaNames", value).commit()); showMediaNames = value }
     fun updateCompactMediaNames(value: Boolean) { check(prefs.edit().putBoolean("compactMediaNames", value).commit()); compactMediaNames = value }
     fun updateMusicMiniPlayer(value: Boolean) { check(prefs.edit().putBoolean("musicMiniPlayer", value).commit()); musicMiniPlayer = value }
@@ -293,7 +293,7 @@ class AlbumPreferences(context: Context) {
         val newLyricStagger = json.optBoolean("musicLyricsStagger", true)
         val newLyricKaraoke = MusicKaraokeMode.from(json.optString("musicLyricKaraoke", MusicKaraokeMode.ALL.key))
         require(value.mode in listOf("system", "light", "dark") && value.seed in 0..7 && value.font.isFinite() && value.font in .85f..1.5f &&
-            value.weight in -3..3 && newColumns in 1..5 && newFolderColumns in 1..5 && newRefresh in 0..240 && newThreshold in listOf(0, 16, 64, 256, 512, 1024))
+            value.weight in -3..3 && newColumns in 0..5 && newFolderColumns in 0..5 && newRefresh in 0..240 && newThreshold in listOf(0, 16, 64, 256, 512, 1024))
         check(prefs.edit().putString("mode", value.mode).putBoolean("dynamic", value.dynamic).putInt("seed", value.seed)
             .putBoolean("black", value.black).putFloat("font", value.font).putInt("weight", value.weight).putBoolean("weightCustom", value.customWeight)
             .putBoolean("glass", value.glass).putBoolean("translucent", value.translucent).putBoolean("motion", value.motion).putBoolean("haptics", value.haptics)

@@ -800,8 +800,6 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
         translationY = player.headerOffset
         alpha = fullContentAlpha(player.progress)
     }
-    val pullDown = if (showLyrics || showQueue || tool != null) Modifier
-        else Modifier.playerPullDown(player)
     LaunchedEffect(expanded) {
         if (!expanded) {
             showQueue = false
@@ -809,7 +807,6 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
             showLyrics = false // ensure the album cover is the shared mini-player endpoint
         }
     }
-    BackHandler(enabled = expanded, onBack = if (showLyrics) {{ showLyrics = false }} else onBack)
     val base = MaterialTheme.colorScheme
     val dark = base.background.luminance() < .5f
     val prewarmed = remember(track?.scopeId, track?.artwork, dark) {
@@ -832,17 +829,21 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
             .compositeOver(MaterialTheme.colorScheme.surface),
         MaterialTheme.colorScheme.surface
     ))
-    Box(modifier.fillMaxSize()
+    BoxWithConstraints(modifier.fillMaxSize()
         .drawBehind { drawRect(gradient, alpha = playerTintAlpha(player.progress)) }
-        .systemBarsPadding()) {
+        .safeDrawingPadding()) {
+        val dual = useLandscapePlayer(maxWidth, maxHeight)
+        val pullDown = if ((!dual && showLyrics) || showQueue || tool != null) Modifier
+            else Modifier.playerPullDown(player)
+        BackHandler(enabled = expanded) { if (showLyrics && !dual) showLyrics = false else onBack() }
         if (track == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("选择一首歌曲开始聆听")
             }
-            return@Box
+            return@BoxWithConstraints
         }
-        Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-            Row(Modifier.fillMaxWidth().height(56.dp).then(pullDown).graphicsLayer {
+        Column(Modifier.fillMaxSize().padding(horizontal = if (dual) 0.dp else 24.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = if (dual) 16.dp else 0.dp).height(if (dual) 48.dp else 56.dp).then(pullDown).graphicsLayer {
                 translationY = player.headerOffset
                 alpha = player.toolbarAlpha
             },
@@ -855,155 +856,176 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                     Icon(Icons.Rounded.Timer, "睡眠定时")
                 }
             }
-            Column(Modifier.fillMaxWidth().then(pullDown).then(header)
-                .padding(top = 10.dp, bottom = 12.dp)) {
-                Text(track.title, fontSize = 24.sp, lineHeight = 29.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Text(track.artist.ifBlank { "未知歌手" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val songTitle: @Composable (Boolean) -> Unit = { compact ->
+                Column(Modifier.fillMaxWidth().then(pullDown).then(header)
+                    .padding(top = if (dual) 0.dp else 10.dp, bottom = if (dual) 0.dp else 12.dp)) {
+                    Text(track.title, fontSize = if (compact) 18.sp else 24.sp, lineHeight = if (compact) 22.sp else 29.sp,
+                        fontWeight = FontWeight.Bold, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    Text(track.artist.ifBlank { "未知歌手" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            GreenMusicAlbumLyricsSwitcher(
-                trackKey = track.scopeId,
-                lyricsVisible = showLyrics,
-                expanded = expanded,
-                onChange = { showLyrics = it },
-                moving = player.moving,
-                modifier = Modifier.weight(1f).fillMaxWidth().then(pullDown),
-                album = {
-                    // Keep this node mounted even while lyrics are displayed.
-                    // Decoding the cover again on return caused a brief placeholder flash.
-                    // Album and bilingual subtitle occupy two independent fixed
-                    // zones.  A 320dp cover plus the former verticalScroll used
-                    // to push the translated line offscreen until a manual swipe.
-                    Column(Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center) {
-                            BoxWithConstraints(Modifier.fillMaxSize(),
+            val artwork: @Composable (Dp, Modifier) -> Unit = { coverSize, coverInput ->
+                // The outer box is never transformed. Scaling its child leaves
+                // the measured destination stable even during a reversal.
+                Box(Modifier.size(coverSize).onGloballyPositioned {
+                    player.fullArtwork = Rect(it.positionInRoot(), it.size.toSize())
+                }) {
+                    Crossfade(targetState = track, animationSpec = tween(220),
+                        modifier = Modifier.playerArtwork(player),
+                        label = "fullscreen-song-crossfade") { song ->
+                        GreenMusicCover(song, Modifier.fillMaxSize().then(coverInput),
+                            if (prefs.musicRoundCover) coverSize / 2 else minOf(28.dp, coverSize / 4))
+                    }
+                }
+            }
+            val lyricsPanel: @Composable () -> Unit = {
+                if (dual && loadingLyrics) CircularProgressIndicator(Modifier.then(controls))
+                else GreenMusicLyricPanel(lyric, lyricPosition, lyricClock(duration, prefs.musicLyricOffsetMs), prefs,
+                        onSeek = { ms -> scope.launch { music.seek(lyricSeek(ms, prefs.musicLyricOffsetMs)) } },
+                        modifier = Modifier.fillMaxSize().then(controls))
+            }
+            val transport: @Composable () -> Unit = {
+                // Keep its layout measured so the album cover and title do not jump.
+                Column(controls) {
+                Spacer(Modifier.height(12.dp))
+                val sliderInteractionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                Slider(
+                    interactionSource = sliderInteractionSource,
+                    value = draggedPosition ?: (if (duration > 0) position.toFloat().coerceIn(0f,duration.toFloat()) else 0f),
+                    onValueChange = { draggedPosition = it },
+                    valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                    onValueChangeFinished = {
+                        draggedPosition?.let { scope.launch { music.seek(it.toLong()) } }
+                        draggedPosition = null
+                    },
+                    enabled = duration > 0,
+                    modifier = Modifier.fillMaxWidth().height(32.dp),
+                    thumb = { _ ->
+                        if (prefs.musicProgressWavy) {
+                            Box(
+                                Modifier.width(4.dp).height(musicWaveThumbHeight(true))
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        } else {
+                            SliderDefaults.Thumb(sliderInteractionSource)
+                        }
+                    },
+                    track = { sliderState ->
+                        if (prefs.musicProgressWavy) {
+                            val fraction = musicSliderProgress(
+                                sliderState.value, sliderState.valueRange.start,
+                                sliderState.valueRange.endInclusive,
+                            )
+                            MusicWavyProgressTrack(
+                                fraction, Modifier.fillMaxWidth().height(20.dp),
+                                active = state.playing && prefs.style.motion,
+                                stroke = 4.dp,
+                            )
+                        } else {
+                            SliderDefaults.Track(sliderState)
+                        }
+                    },
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(elapsed((draggedPosition?.toLong() ?: position)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(elapsed(duration), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(12.dp))
+                MusicPlayerButtons(music, state)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    if (!dual) IconButton(onClick = hapticClick { showLyrics = !showLyrics }) {
+                        Icon(Icons.Outlined.Lyrics, if (showLyrics) "封面" else "歌词")
+                    }
+                    IconButton(onClick = hapticClick { tool = MusicTool.LYRICS }) {
+                        Icon(Icons.Rounded.Tune, "歌词设置")
+                    }
+                    IconButton(onClick = hapticClick { tool = MusicTool.SOUND }) {
+                        Icon(Icons.Rounded.Speed, "速度与音调")
+                    }
+                    IconButton(onClick = hapticClick { showQueue = true }) {
+                        Icon(Icons.Rounded.QueueMusic, "播放队列")
+                    }
+                }
+                state.error?.let { Text(it, Modifier.padding(vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                if (!dual) Spacer(Modifier.height(16.dp))
+                }
+            }
+            if (dual) {
+                LandscapePlayer(
+                    artwork = { size -> artwork(size, pullDown) },
+                    title = songTitle,
+                    transport = transport,
+                    lyrics = lyricsPanel,
+                    modifier = Modifier.weight(1f),
+                    moving = player.moving,
+                )
+            } else {
+                songTitle(false)
+                GreenMusicAlbumLyricsSwitcher(
+                    trackKey = track.scopeId,
+                    lyricsVisible = showLyrics,
+                    expanded = expanded,
+                    onChange = { showLyrics = it },
+                    moving = player.moving,
+                    modifier = Modifier.weight(1f).fillMaxWidth().then(pullDown),
+                    album = {
+                        // Keep this node mounted even while lyrics are displayed.
+                        // Decoding the cover again on return caused a brief placeholder flash.
+                        // Album and bilingual subtitle occupy two independent fixed
+                        // zones.  A 320dp cover plus the former verticalScroll used
+                        // to push the translated line offscreen until a manual swipe.
+                        Column(Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center) {
-                                val coverSize = minOf(maxWidth, maxHeight, 320.dp)
-                                    .coerceAtLeast(1.dp)
-                                // The outer box is never transformed. Scaling its child leaves
-                                // the measured destination stable even during a reversal.
-                                Box(Modifier.size(coverSize).onGloballyPositioned {
-                                    player.fullArtwork = Rect(it.positionInRoot(), it.size.toSize())
-                                }) {
-                                    Crossfade(targetState = track, animationSpec = tween(220),
-                                        modifier = Modifier.playerArtwork(player),
-                                        label = "fullscreen-song-crossfade") { song ->
-                                        GreenMusicCover(song, Modifier.fillMaxSize()
-                                            .clickable(onClick = hapticClick { showLyrics = true }),
-                                            if (prefs.musicRoundCover) coverSize / 2 else 28.dp)
+                                BoxWithConstraints(Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center) {
+                                    val coverSize = minOf(maxWidth, maxHeight, 320.dp)
+                                        .coerceAtLeast(1.dp)
+                                    artwork(coverSize, Modifier.clickable(onClick = hapticClick { showLyrics = true }))
+                                }
+                            }
+                            if (prefs.musicCoverLyrics) {
+                                // Exactly the same position for monolingual and bilingual
+                                // lyrics: reserve enough height for two lines of each.
+                                Box(Modifier.fillMaxWidth().height(112.dp),
+                                    contentAlignment = Alignment.Center) {
+                                    Column(Modifier.fillMaxWidth().then(controls)
+                                        .clickable(onClick = hapticClick { showLyrics = true })
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(if (loadingLyrics) "正在读取歌词…"
+                                            else currentLyric(lyric, lyricPosition, track.artist),
+                                            textAlign = TextAlign.Center,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (!loadingLyrics) currentMusicLyricLine(lyric, lyricPosition)
+                                            ?.translation?.takeIf { it.isNotBlank() }?.let { translation ->
+                                                Text(translation, textAlign = TextAlign.Center,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    lineHeight = 19.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            }
                                     }
                                 }
                             }
                         }
-                        if (prefs.musicCoverLyrics) {
-                            // Exactly the same position for monolingual and bilingual
-                            // lyrics: reserve enough height for two lines of each.
-                            Box(Modifier.fillMaxWidth().height(112.dp),
-                                contentAlignment = Alignment.Center) {
-                                Column(Modifier.fillMaxWidth().then(controls)
-                                    .clickable(onClick = hapticClick { showLyrics = true })
-                                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(if (loadingLyrics) "正在读取歌词…"
-                                        else currentLyric(lyric, lyricPosition, track.artist),
-                                        textAlign = TextAlign.Center,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    if (!loadingLyrics) currentMusicLyricLine(lyric, lyricPosition)
-                                        ?.translation?.takeIf { it.isNotBlank() }?.let { translation ->
-                                            Text(translation, textAlign = TextAlign.Center,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                lineHeight = 19.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        }
-                                }
-                            }
-                        }
-                    }
-                },
-                lyrics = {
-                    GreenMusicLyricPanel(lyric, lyricPosition, lyricClock(duration, prefs.musicLyricOffsetMs), prefs,
-                        onSeek = { ms -> scope.launch { music.seek(lyricSeek(ms, prefs.musicLyricOffsetMs)) } },
-                        modifier = Modifier.fillMaxSize().then(controls))
-                },
-            )
-            // Keep its layout measured so the album cover and title do not jump.
-            Column(controls) {
-            Spacer(Modifier.height(12.dp))
-            val sliderInteractionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            Slider(
-                interactionSource = sliderInteractionSource,
-                value = draggedPosition ?: (if (duration > 0) position.toFloat().coerceIn(0f,duration.toFloat()) else 0f),
-                onValueChange = { draggedPosition = it },
-                valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                onValueChangeFinished = {
-                    draggedPosition?.let { scope.launch { music.seek(it.toLong()) } }
-                    draggedPosition = null
-                },
-                enabled = duration > 0,
-                modifier = Modifier.fillMaxWidth().height(32.dp),
-                thumb = { _ ->
-                    if (prefs.musicProgressWavy) {
-                        Box(
-                            Modifier.width(4.dp).height(musicWaveThumbHeight(true))
-                                .clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
-                    } else {
-                        SliderDefaults.Thumb(sliderInteractionSource)
-                    }
-                },
-                track = { sliderState ->
-                    if (prefs.musicProgressWavy) {
-                        val fraction = musicSliderProgress(
-                            sliderState.value, sliderState.valueRange.start,
-                            sliderState.valueRange.endInclusive,
-                        )
-                        MusicWavyProgressTrack(
-                            fraction, Modifier.fillMaxWidth().height(20.dp),
-                            active = state.playing && prefs.style.motion,
-                            stroke = 4.dp,
-                        )
-                    } else {
-                        SliderDefaults.Track(sliderState)
-                    }
-                },
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(elapsed((draggedPosition?.toLong() ?: position)),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(elapsed(duration), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(12.dp))
-            MusicPlayerButtons(music, state)
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                IconButton(onClick = hapticClick { showLyrics = !showLyrics }) {
-                    Icon(Icons.Outlined.Lyrics, if (showLyrics) "封面" else "歌词")
-                }
-                IconButton(onClick = hapticClick { tool = MusicTool.LYRICS }) {
-                    Icon(Icons.Rounded.Tune, "歌词设置")
-                }
-                IconButton(onClick = hapticClick { tool = MusicTool.SOUND }) {
-                    Icon(Icons.Rounded.Speed, "速度与音调")
-                }
-                IconButton(onClick = hapticClick { showQueue = true }) {
-                    Icon(Icons.Rounded.QueueMusic, "播放队列")
-                }
-            }
-            state.error?.let { Text(it, Modifier.padding(vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            Spacer(Modifier.height(16.dp))
+                    },
+                    lyrics = { lyricsPanel() },
+                )
+                transport()
             }
         }
     }

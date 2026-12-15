@@ -18,6 +18,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -43,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -53,11 +55,14 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import coil.Coil
 import dev.chengeeker.lucent.*
@@ -251,7 +256,12 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
         val cached = if (force) null else folderCache.get(next)
         val shown = cached ?: if (path == folders) entries else emptyList()
         if (path != folders) { selecting = false; selected.clear() }
-        snapshots.keys.toList().filter { it != previous && it != next }.forEach { snapshots.remove(it) }
+        // Keep the directory used to enter this folder while switching siblings.
+        // Only use listings already loaded for this connection, never fetch a second directory.
+        val parent = if (path.isEmpty()) null else path.dropLast(1).lastOrNull().orEmpty()
+        snapshots.keys.toList().filter { it != previous && it != next && it != parent }
+            .forEach { snapshots.remove(it) }
+        if (parent != null && parent !in snapshots.keys) folderCache.get(parent)?.let { snapshots[parent] = it }
         snapshots[next] = shown; entries = shown; folders = path; folderError = null
         if (cached != null) { folderJob = null; loading = false; return }
         loading = true
@@ -360,6 +370,7 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                         miniVisible, music, prefs.sortMode, prefs.sortDescending, captureTimes, loading, folderError, selecting, selected,
                         selectionBarAlpha = { miniContentAlpha(player.progress) },
                         onBack = { load(folders.dropLast(1)) }, onFolder = { load(folders + it.url) },
+                        onSibling = { load(folders.dropLast(1) + it.url) },
                         onRefresh = { cancelPrefetch(); folderCache.clear(); load(folders, force = true) }, onSettings = { open("settings") },
                         onSelection = { item -> selecting = true; if (item.url in selected) selected.remove(item.url) else selected.add(item.url) },
                         onSelectMode = { selecting = !selecting; selected.clear() },
@@ -581,11 +592,60 @@ private fun WebDavFileProperties(items: List<DavItem>, config: Connection?) {
 
 private enum class BrowseMenu { More, Columns, Sort }
 
+@Composable
+private fun FolderPanes(
+    folders: List<String>,
+    snapshots: Map<String, List<DavItem>>,
+    enabled: Boolean,
+    miniVisible: Boolean,
+    onSibling: (DavItem) -> Unit,
+    content: @Composable (Dp) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val parent = folders.dropLast(1).lastOrNull().orEmpty()
+        val wide = supportsMediaPanes(maxWidth, maxHeight) && folders.isNotEmpty()
+        val entries = if (wide) snapshots[parent] else null
+        val siblings = remember(entries) { entries.orEmpty().filter { it.directory } }
+        val selected = folders.lastOrNull()
+        val selectedIndex = remember(siblings, selected) { siblings.indexOfFirst { it.url == selected } }
+        val split = wide && selectedIndex >= 0
+        val left = if (split) (maxWidth * .36f).coerceIn(300.dp, 420.dp) else 0.dp
+        val paneWidth = maxWidth - left
+        Row(Modifier.fillMaxSize()) {
+            if (split) key(parent) {
+                val state = rememberLazyGridState()
+                LaunchedEffect(selectedIndex) {
+                    if (state.layoutInfo.visibleItemsInfo.none { it.index == selectedIndex })
+                        state.scrollToItem(selectedIndex)
+                }
+                Column(Modifier.width(left).fillMaxHeight().clipToBounds()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))) {
+                    LucentHeader(if (parent.isBlank()) "WebAlbum" else folderName(parent))
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(1),
+                        state = state, modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                        contentPadding = PaddingValues(start = 13.dp, top = 13.dp, end = 13.dp,
+                            bottom = if (miniVisible) 106.dp else 21.dp),
+                    ) {
+                        items(siblings, key = { it.url }) { folder ->
+                            val current = folder.url == selected
+                            FolderCard(folder, 1, enabled && !current, highlighted = current) {
+                                onSibling(folder)
+                            }
+                        }
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) { content(paneWidth) }
+        }
+    }
+}
+
 @OptIn(ExperimentalAnimationApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map<String, List<DavItem>>, columns: Int, folderColumns: Int,
+private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map<String, List<DavItem>>, columnChoice: Int, folderChoice: Int,
     showMediaNames: Boolean, compactMediaNames: Boolean, miniVisible: Boolean, music: WebAlbumMusicPlayback, sortMode: AlbumSort, sortDescending: Boolean, captureTimes: Map<String, Long>, loading: Boolean, folderError: String?, selecting: Boolean, selected: List<String>, onBack: () -> Unit, onFolder: (DavItem) -> Unit, onRefresh: () -> Unit, onSettings: () -> Unit,
-    onSelection: (DavItem) -> Unit, onSelectMode: () -> Unit, onSelectAll: () -> Unit, onAction: (Int) -> Unit,
+    onSibling: (DavItem) -> Unit, onSelection: (DavItem) -> Unit, onSelectMode: () -> Unit, onSelectAll: () -> Unit, onAction: (Int) -> Unit,
     onColumnsChange: (Int) -> Unit, onSortChange: (AlbumSort) -> Unit, onRangeSelection: (Int, Int, Boolean) -> Unit,
     galleryCurrentIndex: Int?,
     musicListFilename: Boolean,
@@ -598,8 +658,13 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val motion = LocalLucentStyle.current.motion
     val visibleMusicTags by music.discoveredTags.collectAsState()
+    val positions = remember(config) { LinkedHashMap<String, Pair<Int, Int>>() }
+    FolderPanes(folders, snapshots, !loading && !selecting, miniVisible, onSibling) { paneWidth ->
+    val columns = mediaColumns(columnChoice, paneWidth, folders = false)
+    val folderColumns = mediaColumns(folderChoice, paneWidth, folders = true)
     AnimatedContent(targetState = folders, transitionSpec = {
         if (!motion) EnterTransition.None togetherWith ExitTransition.None
+        else if (targetState.size == initialState.size) fadeIn(tween(160)) togetherWith fadeOut(tween(140))
         else if (targetState.size > initialState.size)
             (slideInHorizontally(tween(320, easing = CubicBezierEasing(.215f, .61f, .355f, 1f))) { it * direction } + fadeIn(tween(260))) togetherWith
                 (slideOutHorizontally(tween(220, easing = CubicBezierEasing(.55f, .055f, .675f, .19f))) { -it / 6 * direction } + fadeOut(tween(220)))
@@ -620,7 +685,15 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
             audioEntries.map { MusicTrack(it.url, it.version, it.name) }
         }
         val sourceMap = remember(photos) { mutableMapOf<Int, GalleryOrigin>() }
-        val gridState = rememberLazyGridState()
+        val gridKey = path.lastOrNull().orEmpty()
+        val saved = remember(gridKey) { positions[gridKey] }
+        val gridState = rememberLazyGridState(saved?.first ?: 0, saved?.second ?: 0)
+        DisposableEffect(gridKey, gridState) {
+            onDispose {
+                positions[gridKey] = gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+                if (positions.size > 24) positions.remove(positions.keys.first())
+            }
+        }
         suspend fun revealGalleryImage(index: Int, ensureAnchor: Boolean = false) {
             val target = galleryGridItemIndex(folderItems.size, photos.size, index)
                 ?: return
@@ -733,10 +806,10 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                             trailingIcon = { Icon(Icons.Outlined.ChevronRight, "进入排序菜单") }) { openMenu(BrowseMenu.Sort) },
                         GalleryActionMenuItem("设置", leadingIcon = { Icon(Icons.Outlined.Settings, null) }, action = onSettings),
                     )
-                    BrowseMenu.Columns -> (1..5).map { value ->
-                        GalleryActionMenuItem("$value 列", leadingIcon = {
-                            Icon(if (columns == value) Icons.Outlined.RadioButtonChecked else Icons.Outlined.RadioButtonUnchecked,
-                                if (columns == value) "已选" else null)
+                    BrowseMenu.Columns -> (0..5).map { value ->
+                        GalleryActionMenuItem(columnChoiceLabel(value), leadingIcon = {
+                            Icon(if (columnChoice == value) Icons.Outlined.RadioButtonChecked else Icons.Outlined.RadioButtonUnchecked,
+                                if (columnChoice == value) "已选" else null)
                         }) { onColumnsChange(value) }
                     }
                     BrowseMenu.Sort -> listOf(GalleryActionMenuItem("排序方式",
@@ -764,7 +837,7 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                 )
             }
         }) {
-            val gridUnits = (1..20).first { it % columns == 0 && it % folderColumns == 0 }
+            val gridUnits = mixedGridUnits(columns, folderColumns)
             val mediaStart = folderItems.size + if (folderItems.isNotEmpty() && mediaItems.isNotEmpty()) 1 else 0
             dev.chengeeker.refresh.ReadingRefresh(
                 isRefreshing = loading && path == folders,
@@ -1001,6 +1074,7 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
         }
         }
     }
+    }
 }
 
 @Composable
@@ -1021,11 +1095,14 @@ private fun BrowseMusicCard(backdrop: ReviewBackdrop?, content: @Composable () -
 }
 
 @Composable
-private fun FolderCard(folder: DavItem, columns: Int, enabled: Boolean, onClick: () -> Unit) {
+private fun FolderCard(folder: DavItem, columns: Int, enabled: Boolean, highlighted: Boolean = false, onClick: () -> Unit) {
     val compact = columns >= 4
     val iconSize = when (columns) { 1 -> 34.dp; 2 -> 32.dp; 3 -> 28.dp; 4 -> 24.dp; else -> 21.dp }
     val textSize = when (columns) { 1 -> 15.sp; 2 -> 13.sp; 3 -> 12.sp; 4 -> 11.sp; else -> 10.sp }
-    LucentCard(Modifier.padding(3.dp)) {
+    val highlight = if (highlighted)
+        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(LucentTokens.cardRadius))
+    else Modifier
+    LucentCard(Modifier.padding(3.dp).then(highlight).semantics { selected = highlighted }) {
         val content = Modifier.fillMaxWidth().heightIn(min = if (columns == 1) 68.dp else if (compact) 80.dp else 104.dp)
             .lucentClick(enabled = enabled, onClick = onClick).padding(if (compact) 8.dp else 12.dp)
         if (columns == 1) Row(content, verticalAlignment = Alignment.CenterVertically) {
