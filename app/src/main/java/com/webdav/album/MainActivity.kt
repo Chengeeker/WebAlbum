@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.text.format.Formatter
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.BackHandler
@@ -32,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -162,6 +164,7 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
     val playerAvailable = !locked && gallery == null
     // A disabled mini player has no artwork anchor to animate to or from.
     val hasTrack = musicState.current != null
+    val miniVisible = hasTrack && prefs.musicMiniPlayer && !miniDismissed && !musicExpanded
     val playerMotion = LocalLucentStyle.current.motion && prefs.musicMiniPlayer
     val playerDensity = LocalDensity.current.density
     val player = remember(connection, playerAvailable, hasTrack, playerMotion, playerDensity) {
@@ -354,7 +357,7 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                         }
                     }
                     else BrowsePage(config, folders, snapshots, prefs.columns, prefs.folderColumns, prefs.showMediaNames, prefs.compactMediaNames,
-                        musicState.current != null && prefs.musicMiniPlayer && !miniDismissed && !musicExpanded, music, prefs.sortMode, prefs.sortDescending, captureTimes, loading, folderError, selecting, selected,
+                        miniVisible, music, prefs.sortMode, prefs.sortDescending, captureTimes, loading, folderError, selecting, selected,
                         selectionBarAlpha = { miniContentAlpha(player.progress) },
                         onBack = { load(folders.dropLast(1)) }, onFolder = { load(folders + it.url) },
                         onRefresh = { cancelPrefetch(); folderCache.clear(); load(folders, force = true) }, onSettings = { open("settings") },
@@ -383,6 +386,9 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                         },
                          galleryCurrentIndex = galleryCurrentIndex,
                         musicListFilename = prefs.musicListFilename,
+                        onPlayNext = if (prefs.musicShowPlayNext && hasTrack && !locked) {
+                            { song -> Toast.makeText(context, music.playNext(song, config), Toast.LENGTH_SHORT).show() }
+                        } else null,
                         musicDismissed = hasTrack && (miniDismissed || !prefs.musicMiniPlayer),
                         onRestoreMusic = {
                             if (prefs.musicMiniPlayer) {
@@ -424,7 +430,7 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                 }
                 "settings" -> SettingsHome(prefs, connection, lock, ::back, ::open)
                 "about" -> AboutWebAlbumPage(::back)
-                "musicSettings" -> MusicSettingsPage(prefs, ::back, ::requestMusicNotification)
+                "musicSettings" -> MusicSettingsPage(prefs, ::back, ::requestMusicNotification, miniVisible)
                 "appearance" -> AppearancePage(prefs, locked, ::back, ::open)
                 "columns" -> ColumnsPage(prefs, false, ::back)
                 "folderColumns" -> ColumnsPage(prefs, true, ::back)
@@ -583,6 +589,7 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
     onColumnsChange: (Int) -> Unit, onSortChange: (AlbumSort) -> Unit, onRangeSelection: (Int, Int, Boolean) -> Unit,
     galleryCurrentIndex: Int?,
     musicListFilename: Boolean,
+    onPlayNext: ((MusicTrack) -> Unit)?,
     musicDismissed: Boolean,
     selectionBarAlpha: () -> Float,
     onRestoreMusic: () -> Unit,
@@ -966,6 +973,13 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                                 if (selecting) {
                                     Icon(if (item.url in selected) Icons.Outlined.CheckCircle
                                         else Icons.Outlined.RadioButtonUnchecked, "播放或选择")
+                                } else if (onPlayNext != null) {
+                                    IconButton(
+                                        onClick = hapticClick { onPlayNext(track) },
+                                        enabled = !loading && path == folders,
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, "下一首播放")
+                                    }
                                 } else {
                                     Icon(Icons.Rounded.PlayArrow, "播放", Modifier.size(28.dp))
                                 }

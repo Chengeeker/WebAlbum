@@ -901,28 +901,30 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                                 }
                             }
                         }
-                        // Exactly the same position for monolingual and bilingual
-                        // lyrics: reserve enough height for two lines of each.
-                        Box(Modifier.fillMaxWidth().height(112.dp),
-                            contentAlignment = Alignment.Center) {
-                            Column(Modifier.fillMaxWidth().then(controls)
-                                .clickable(onClick = hapticClick { showLyrics = true })
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(if (loadingLyrics) "正在读取歌词…"
-                                    else currentLyric(lyric, lyricPosition, track.artist),
-                                    textAlign = TextAlign.Center,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (!loadingLyrics) currentMusicLyricLine(lyric, lyricPosition)
-                                    ?.translation?.takeIf { it.isNotBlank() }?.let { translation ->
-                                        Text(translation, textAlign = TextAlign.Center,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            lineHeight = 19.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
+                        if (prefs.musicCoverLyrics) {
+                            // Exactly the same position for monolingual and bilingual
+                            // lyrics: reserve enough height for two lines of each.
+                            Box(Modifier.fillMaxWidth().height(112.dp),
+                                contentAlignment = Alignment.Center) {
+                                Column(Modifier.fillMaxWidth().then(controls)
+                                    .clickable(onClick = hapticClick { showLyrics = true })
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(if (loadingLyrics) "正在读取歌词…"
+                                        else currentLyric(lyric, lyricPosition, track.artist),
+                                        textAlign = TextAlign.Center,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (!loadingLyrics) currentMusicLyricLine(lyric, lyricPosition)
+                                        ?.translation?.takeIf { it.isNotBlank() }?.let { translation ->
+                                            Text(translation, textAlign = TextAlign.Center,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                lineHeight = 19.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                }
                             }
                         }
                     }

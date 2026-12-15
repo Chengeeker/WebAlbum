@@ -61,6 +61,11 @@ class WebAlbumMusicService : MediaSessionService() {
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = musicSession
     override fun onTaskRemoved(rootIntent: Intent?) {
+        if (preferences.getBoolean("musicStopOnTaskRemoved", false)) {
+            music.cancelSleepTimer()
+            pauseAllPlayersAndStopSelf()
+            return
+        }
         val player = musicSession?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0 ||
             player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE

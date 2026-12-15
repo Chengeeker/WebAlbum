@@ -137,6 +137,9 @@ class PreferencesAndLockTest {
     @Test fun playerToolsPersistAndRestoreWithoutChangingOldBackups() {
         fun checkDefaults(prefs: AlbumPreferences) {
             assertFalse(prefs.musicOpenPlayer)
+            assertFalse(prefs.musicStopOnTaskRemoved)
+            assertTrue(prefs.musicCoverLyrics)
+            assertTrue(prefs.musicShowPlayNext)
             assertFalse(prefs.musicKeepScreenOn)
             assertFalse(prefs.musicListFilename)
             assertFalse(prefs.musicRoundCover)
@@ -146,6 +149,9 @@ class PreferencesAndLockTest {
         }
         fun checkCustom(prefs: AlbumPreferences) {
             assertTrue(prefs.musicOpenPlayer)
+            assertTrue(prefs.musicStopOnTaskRemoved)
+            assertFalse(prefs.musicCoverLyrics)
+            assertFalse(prefs.musicShowPlayNext)
             assertTrue(prefs.musicKeepScreenOn)
             assertTrue(prefs.musicListFilename)
             assertTrue(prefs.musicRoundCover)
@@ -156,6 +162,9 @@ class PreferencesAndLockTest {
         val prefs = AlbumPreferences(app)
         checkDefaults(prefs)
         prefs.updateMusicOpenPlayer(true)
+        prefs.updateMusicStopOnTaskRemoved(true)
+        prefs.updateMusicCoverLyrics(false)
+        prefs.updateMusicShowPlayNext(false)
         prefs.updateMusicKeepScreenOn(true)
         prefs.updateMusicListFilename(true)
         prefs.updateMusicRoundCover(true)
@@ -166,6 +175,9 @@ class PreferencesAndLockTest {
         val backup = prefs.exportSettings()
         val legacy = org.json.JSONObject(backup).apply {
             remove("musicOpenPlayer")
+            remove("musicStopOnTaskRemoved")
+            remove("musicCoverLyrics")
+            remove("musicShowPlayNext")
             remove("musicKeepScreenOn")
             remove("musicListFilename")
             remove("musicRoundCover")

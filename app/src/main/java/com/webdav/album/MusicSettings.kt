@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,10 +16,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.chengeeker.lucent.*
 
+internal fun musicSettingsBottomPadding(miniVisible: Boolean) =
+    28.dp + selectionBarClearance(miniVisible)
+
 @Composable
 internal fun MusicSettingsPage(
     prefs: AlbumPreferences, onBack: () -> Unit,
-    requestNotificationPermission: () -> Unit,
+    requestNotificationPermission: () -> Unit, miniVisible: Boolean,
 ) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
@@ -37,7 +41,7 @@ internal fun MusicSettingsPage(
     BackdropHost(overlay = { LucentHeader("音乐播放设置", onBack) }) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 72.dp, bottom = 28.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 72.dp, bottom = musicSettingsBottomPadding(miniVisible)),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             LucentSection("播放与交互") {
@@ -50,6 +54,9 @@ internal fun MusicSettingsPage(
                 LucentToggle("允许后台继续播放", prefs.musicKeepBackground, prefs::updateMusicKeepBackground,
                     "关闭后，切到其他应用或锁屏时暂停播放",
                     icon = Icons.Outlined.Headphones)
+                LucentToggle("划掉应用时停止播放", prefs.musicStopOnTaskRemoved, prefs::updateMusicStopOnTaskRemoved,
+                    "从最近任务中划掉 WebAlbum 时暂停音乐并取消睡眠定时",
+                    icon = Icons.Outlined.StopCircle)
                 LucentToggle("预加载相邻歌曲", prefs.musicPreloadEnabled, prefs::updateMusicPreloadEnabled,
                     "为相邻歌曲各预读最多 768 KiB，减少 WebDAV 切歌等待，会使用额外流量",
                     icon = Icons.Outlined.Download)
@@ -72,6 +79,9 @@ internal fun MusicSettingsPage(
                 )
             }
             LucentSection("列表与外观") {
+                LucentToggle("在列表中显示下一首播放", prefs.musicShowPlayNext, prefs::updateMusicShowPlayNext,
+                    "播放后，在歌曲右侧显示快捷按钮，支持顺序播放和列表循环",
+                    icon = Icons.AutoMirrored.Outlined.PlaylistPlay)
                 LucentToggle("列表显示文件名", prefs.musicListFilename, prefs::updateMusicListFilename,
                     "用包含扩展名的文件名代替歌曲标题", icon = Icons.Outlined.Description)
                 LucentChoiceRow(
@@ -115,6 +125,8 @@ internal fun MusicSettingsPage(
 @Composable
 internal fun MusicLyricSettings(prefs: AlbumPreferences) {
     LucentSection("歌词界面") {
+        LucentToggle("封面下方显示歌词", prefs.musicCoverLyrics, prefs::updateMusicCoverLyrics,
+            "关闭后仍可点击封面查看完整歌词", icon = Icons.Outlined.Subtitles)
         LucentToggle("显示歌词翻译", prefs.musicShowTranslation, prefs::updateMusicShowTranslation,
             "歌词含有译文时，在原文下方显示", icon = Icons.Outlined.Translate)
         LucentToggle("居中显示歌词", prefs.musicLyricsCenter, prefs::updateMusicLyricsCenter,

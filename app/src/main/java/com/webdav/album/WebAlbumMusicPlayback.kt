@@ -64,6 +64,7 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
     private val pendingTags = mutableMapOf<String, CompletableDeferred<Unit>>()
     private var neighborJob: Job? = null
     private var lastNeighborSignature: String? = null
+    private var insertingTrack: MusicTrack? = null
     private var controller: MediaController? = null
     private var positionJob: Job? = null
     private var connecting: Deferred<MediaController>? = null
@@ -156,7 +157,9 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
         }
         val snapshot = mutable.value
         val signature = connection.videoScope + "|" + snapshot.current?.scopeId +
-            "|" + snapshot.index + "|" + snapshot.songs.size
+            "|" + snapshot.index + "|" + snapshot.songs.size +
+            "|" + snapshot.songs.getOrNull(snapshot.index + 1)?.scopeId +
+            "|" + snapshot.songs.getOrNull(snapshot.index - 1)?.scopeId
         // The Media3 transition callback and explicit next/previous actions can
         // both fire; never restart the very same warm-up unnecessarily.
         if (signature == lastNeighborSignature) return
@@ -193,11 +196,11 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
                 player.addListener(object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) {
                         try {
-                            refresh()
-                            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-                                updateMetadata()
-                                prefetchAdjacent()
-                            }
+                            val queueChanged = events.contains(Player.EVENT_TIMELINE_CHANGED)
+                            val songChanged = events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
+                            refresh(queueChanged)
+                            if (songChanged) updateMetadata()
+                            if (songChanged || queueChanged) prefetchAdjacent()
                         } catch (error: Exception) {
                             android.util.Log.e("WebAlbumMusic", "MediaController event failed", error)
                             mutable.value = mutable.value.copy(
@@ -253,13 +256,18 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
         position.value = p.currentPosition.coerceAtLeast(0)
         duration.value = p.duration.takeIf { it > 0 } ?: 0
     }
-    private fun refresh() {
+    private fun refresh(queueChanged: Boolean = false) {
         val p = controller ?: return
         val previous = mutable.value
-        val recovered = if (p.mediaItemCount != previous.songs.size ||
+        val recovered = if (queueChanged || p.mediaItemCount != previous.songs.size ||
             (p.mediaItemCount > 0 && previous.songs.getOrNull(p.currentMediaItemIndex)?.scopeId != p.currentMediaItem?.mediaId)) {
+            // Moves can leave the same number of songs and the same current index.
+            // Keep artwork and metadata even if a controller omits localConfiguration.
+            val known = previous.songs.associateBy { it.scopeId }
             (0 until p.mediaItemCount).map { n ->
                 val item = p.getMediaItemAt(n)
+                known[item.mediaId]?.let { return@map it }
+                insertingTrack?.takeIf { it.scopeId == item.mediaId }?.let { return@map it }
                 val url = item.localConfiguration?.uri?.toString().orEmpty()
                 val rawName = android.net.Uri.decode(url.substringAfterLast('/'))
                 val version = item.mediaId.removePrefix(url + "|")
@@ -281,6 +289,26 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
             repeat = p.repeatMode, shuffle = p.shuffleModeEnabled, speed = p.playbackParameters.speed,
         )
         refreshPosition()
+    }
+
+    fun playNext(track: MusicTrack, connection: Connection): String {
+        val player = controller ?: return PlayNextResult.NO_TRACK.message
+        return try {
+            if (!canQueueMusic(app.connection, connectionScope, connection, track))
+                return "连接或歌曲已变化，请刷新目录"
+            val candidate = enriched(track, connection)
+            insertingTrack = candidate
+            val result = player.queueMusicNext(mutable.value, candidate, sleepTimer?.waitingForEnd == true, ::media)
+            if (result == PlayNextResult.QUEUED || result == PlayNextResult.CHANGED) {
+                refresh(queueChanged = true)
+                prefetchAdjacent()
+            }
+            result.message
+        } catch (_: Exception) {
+            PlayNextResult.FAILED.message
+        } finally {
+            insertingTrack = null
+        }
     }
 
     suspend fun playQueue(tracks: List<MusicTrack>, start: Int, connection: Connection) {

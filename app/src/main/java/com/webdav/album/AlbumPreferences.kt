@@ -56,6 +56,12 @@ class AlbumPreferences(context: Context) {
         private set
     var musicOpenPlayer by mutableStateOf(prefs.getBoolean("musicOpenPlayer", false))
         private set
+    var musicStopOnTaskRemoved by mutableStateOf(prefs.getBoolean("musicStopOnTaskRemoved", false))
+        private set
+    var musicCoverLyrics by mutableStateOf(prefs.getBoolean("musicCoverLyrics", true))
+        private set
+    var musicShowPlayNext by mutableStateOf(prefs.getBoolean("musicShowPlayNext", true))
+        private set
     var musicKeepScreenOn by mutableStateOf(prefs.getBoolean("musicKeepScreenOn", false))
         private set
     var musicListFilename by mutableStateOf(prefs.getBoolean("musicListFilename", false))
@@ -134,6 +140,18 @@ class AlbumPreferences(context: Context) {
     fun updateMusicOpenPlayer(value: Boolean) {
         prefs.edit().putBoolean("musicOpenPlayer", value).apply()
         musicOpenPlayer = value
+    }
+    fun updateMusicStopOnTaskRemoved(value: Boolean) {
+        prefs.edit().putBoolean("musicStopOnTaskRemoved", value).apply()
+        musicStopOnTaskRemoved = value
+    }
+    fun updateMusicCoverLyrics(value: Boolean) {
+        prefs.edit().putBoolean("musicCoverLyrics", value).apply()
+        musicCoverLyrics = value
+    }
+    fun updateMusicShowPlayNext(value: Boolean) {
+        prefs.edit().putBoolean("musicShowPlayNext", value).apply()
+        musicShowPlayNext = value
     }
     fun updateMusicKeepScreenOn(value: Boolean) {
         prefs.edit().putBoolean("musicKeepScreenOn", value).apply()
@@ -224,6 +242,9 @@ class AlbumPreferences(context: Context) {
         .put("cacheThreshold", cacheThreshold)
         .put("musicMiniPlayer", musicMiniPlayer).put("musicMiniRecovery", musicMiniRecovery.key)
         .put("musicOpenPlayer", musicOpenPlayer)
+        .put("musicStopOnTaskRemoved", musicStopOnTaskRemoved)
+        .put("musicCoverLyrics", musicCoverLyrics)
+        .put("musicShowPlayNext", musicShowPlayNext)
         .put("musicKeepScreenOn", musicKeepScreenOn)
         .put("musicListFilename", musicListFilename)
         .put("musicRoundCover", musicRoundCover)
@@ -253,6 +274,9 @@ class AlbumPreferences(context: Context) {
         val newMusicMini = json.optBoolean("musicMiniPlayer", true)
         val newMusicMiniRecovery = MiniPlayerRecovery.from(json.optString("musicMiniRecovery", "manual"))
         val newMusicOpenPlayer = json.optBoolean("musicOpenPlayer", false)
+        val newMusicStopOnTaskRemoved = json.optBoolean("musicStopOnTaskRemoved", false)
+        val newMusicCoverLyrics = json.optBoolean("musicCoverLyrics", true)
+        val newMusicShowPlayNext = json.optBoolean("musicShowPlayNext", true)
         val newMusicKeepScreenOn = json.optBoolean("musicKeepScreenOn", false)
         val newMusicListFilename = json.optBoolean("musicListFilename", false)
         val newMusicRoundCover = json.optBoolean("musicRoundCover", false)
@@ -278,6 +302,9 @@ class AlbumPreferences(context: Context) {
             .putBoolean("musicMiniPlayer", newMusicMini)
             .putString("musicMiniRecovery", newMusicMiniRecovery.key)
             .putBoolean("musicOpenPlayer", newMusicOpenPlayer)
+            .putBoolean("musicStopOnTaskRemoved", newMusicStopOnTaskRemoved)
+            .putBoolean("musicCoverLyrics", newMusicCoverLyrics)
+            .putBoolean("musicShowPlayNext", newMusicShowPlayNext)
             .putBoolean("musicKeepScreenOn", newMusicKeepScreenOn)
             .putBoolean("musicListFilename", newMusicListFilename)
             .putBoolean("musicRoundCover", newMusicRoundCover)
@@ -297,6 +324,9 @@ class AlbumPreferences(context: Context) {
         showMediaNames = newShowNames; compactMediaNames = newCompactNames
         musicMiniPlayer = newMusicMini; musicMiniRecovery = newMusicMiniRecovery
         musicOpenPlayer = newMusicOpenPlayer
+        musicStopOnTaskRemoved = newMusicStopOnTaskRemoved
+        musicCoverLyrics = newMusicCoverLyrics
+        musicShowPlayNext = newMusicShowPlayNext
         musicKeepScreenOn = newMusicKeepScreenOn
         musicListFilename = newMusicListFilename
         musicRoundCover = newMusicRoundCover

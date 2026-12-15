@@ -1,5 +1,6 @@
 package com.webdav.album
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -21,12 +22,18 @@ class MiniSettingsLayoutContractTest {
             "LucentSection(\"播放与交互\")", "LucentSection(\"列表与外观\")")
         val kinds = Regex("LucentToggle\\(|LucentChoiceRow\\(")
             .findAll(s).map { if (it.value.startsWith("LucentToggle")) "switch" else "choice" }.toList()
-        assertEquals(List(6) { "switch" } + "choice", kinds)
+        assertEquals(List(7) { "switch" } + "choice", kinds)
         val appearance = segment(source("MusicSettings.kt"),
             "LucentSection(\"列表与外观\")", "MusicLyricSettings(prefs)")
-        assertTrue(appearance.contains("LucentToggle("))
+        assertEquals(2, Regex("LucentToggle\\(").findAll(appearance).count())
         assertTrue(appearance.indexOf("LucentChoiceRow(") > appearance.lastIndexOf("LucentToggle("))
         assertEquals(2, Regex("LucentChoiceRow\\(").findAll(appearance).count())
+    }
+
+    @Test fun musicSettingsScrollPastTheFloatingMiniPlayer() {
+        assertEquals(28.dp, musicSettingsBottomPadding(false))
+        assertTrue(musicSettingsBottomPadding(true) >=
+            miniPlayerBottomClearance + miniPlayerCompactRowHeight + 10.dp + 16.dp)
     }
 
     @Test fun lyricSectionPutsAllSwitchesBeforeAllChoices() {
@@ -34,7 +41,7 @@ class MiniSettingsLayoutContractTest {
             "LucentSection(\"歌词界面\")", "LyricOffsetSetting(prefs)")
         val kinds = Regex("LucentToggle\\(|LucentChoiceRow\\(")
             .findAll(s).map { if (it.value.startsWith("LucentToggle")) "switch" else "choice" }.toList()
-        assertEquals(List(4) { "switch" } + List(3) { "choice" }, kinds)
+        assertEquals(List(5) { "switch" } + List(3) { "choice" }, kinds)
     }
 
     @Test fun miniPlayerDoesNotComposeAnyProgressRail() {
