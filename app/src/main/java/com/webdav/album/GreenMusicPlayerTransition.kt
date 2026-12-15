@@ -250,7 +250,7 @@ internal fun GreenMusicPlayerTransition(
             exit = exitMini,
         ) {
             GreenMusicMiniPlayer(
-                music, { player.request(true) }, onDismissMini,
+                music, { player.request(true) }, onDismissMini, prefs,
                 modifier = Modifier.fillMaxWidth()
                     .then(if (moving) Modifier.clearAndSetSemantics { } else Modifier)
                     .drawWithContent {

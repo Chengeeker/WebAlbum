@@ -1,10 +1,14 @@
 package com.webdav.album
 
 import android.content.ComponentName
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -15,6 +19,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlin.math.log2
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+internal fun PlaybackParameters.musicSpeed(value: Float) =
+    PlaybackParameters(if (value.isFinite()) value.coerceIn(.5f, 2f) else 1f, pitch)
+
+internal fun PlaybackParameters.musicPitch(semitones: Int) =
+    PlaybackParameters(speed, 2.0.pow(semitones.coerceIn(-12, 12) / 12.0).toFloat())
+
+internal fun musicPitchSemitones(pitch: Float): Int =
+    if (pitch.isFinite() && pitch > 0f) (12f * log2(pitch)).roundToInt().coerceIn(-12, 12) else 0
 
 data class MusicPlaybackState(
     val songs: List<MusicTrack> = emptyList(), val index: Int = -1,
@@ -29,6 +45,12 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutable = MutableStateFlow(MusicPlaybackState())
     val state = mutable.asStateFlow()
+    internal val timer = MusicSleepTimer()
+    val sleepTimer: SleepTimerState? get() = timer.state
+    fun startSleepTimer(minutes: Int, finishTrack: Boolean) = timer.start(minutes, finishTrack)
+    fun cancelSleepTimer() = timer.cancel()
+    var pitchSemitones by mutableIntStateOf(0)
+        private set
     val position = MutableStateFlow(0L)
     val duration = MutableStateFlow(0L)
     val lyrics = MutableStateFlow(MusicLyrics())
@@ -251,9 +273,11 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
             recovered.all { track -> track.url.toHttpUrlOrNull()?.let { sameOrigin(app.connection!!.root,it) } == true })
             connectionScope = app.connection?.videoScope
         val index = if (p.mediaItemCount == 0) -1 else p.currentMediaItemIndex
+        pitchSemitones = musicPitchSemitones(p.playbackParameters.pitch)
         mutable.value = previous.copy(songs = recovered,
             index = index.coerceIn(-1, recovered.lastIndex),
-            playing = p.playWhenReady, loading = p.playbackState == Player.STATE_BUFFERING,
+            playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED,
+            loading = p.playbackState == Player.STATE_BUFFERING,
             repeat = p.repeatMode, shuffle = p.shuffleModeEnabled, speed = p.playbackParameters.speed,
         )
         refreshPosition()
@@ -263,16 +287,32 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
         if (tracks.isEmpty() || start !in tracks.indices || app.connection != connection) return
         require(tracks.all { it.url.toHttpUrlOrNull()?.let { url -> sameOrigin(connection.root, url) } == true })
         val p = ready()
+        if (app.connection != connection) return
         connectionScope = connection.videoScope
         lastMetadataKey = null
         mutable.value = MusicPlaybackState(songs = tracks, index = start, loading = true)
         val prepared = tracks.map { enriched(it, connection) }
         mutable.value = MusicPlaybackState(songs = prepared, index = start, loading = true)
-        p.setMediaItems(prepared.map(::media), start, 0L)
-        p.prepare(); p.play()
+        p.switchTrack {
+            setMediaItems(prepared.map(::media), start, 0L)
+            prepare()
+        }
         refresh()
         updateMetadata()
         prefetchAdjacent()
+    }
+
+    /** A user skip after the deadline ends the grace period. Avoid sending a
+     * second play command behind the service's end-of-item pause. */
+    private inline fun MediaController.switchTrack(change: MediaController.() -> Unit) {
+        val expired = sleepTimer?.waitingForEnd == true
+        if (expired) {
+            cancelSleepTimer()
+            pause()
+        }
+        change()
+        if (playbackState == Player.STATE_IDLE) prepare()
+        if (!expired) play()
     }
     /** MediaController can disconnect during foreground/background transitions.
      * Never let a Media3 command exception escape an onClick coroutine on main. */
@@ -298,7 +338,8 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
 
     suspend fun toggle() = safeControl("toggle") {
         val p = ready()
-        if (p.playWhenReady) p.pause() else {
+        if (p.playWhenReady && p.playbackState != Player.STATE_ENDED) p.pause() else {
+            if (p.playbackState == Player.STATE_ENDED) p.seekToDefaultPosition()
             if (p.playbackState == Player.STATE_IDLE) p.prepare()
             mutable.value = mutable.value.copy(error = null)
             p.play()
@@ -315,26 +356,26 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
     suspend fun next() = safeControl("next") {
         val p = ready()
         if (p.mediaItemCount > 0) {
-            if (p.hasNextMediaItem()) p.seekToNextMediaItem() else p.seekTo(0, 0L)
-            if (p.playbackState == Player.STATE_IDLE) p.prepare()
-            p.play(); refresh(); updateMetadata(); prefetchAdjacent()
+            p.switchTrack {
+                if (hasNextMediaItem()) seekToNextMediaItem() else seekTo(0, 0L)
+            }
+            refresh(); updateMetadata(); prefetchAdjacent()
         }
     }
     suspend fun previous() = safeControl("previous") {
         val p = ready()
         if (p.currentPosition > 3000L) p.seekTo(0L) else if (p.mediaItemCount > 0) {
-            if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem() else p.seekTo(p.mediaItemCount - 1, 0L)
-            if (p.playbackState == Player.STATE_IDLE) p.prepare()
-            p.play()
+            p.switchTrack {
+                if (hasPreviousMediaItem()) seekToPreviousMediaItem() else seekTo(mediaItemCount - 1, 0L)
+            }
         }
         refresh(); updateMetadata(); prefetchAdjacent()
     }
     suspend fun select(index: Int) = safeControl("select") {
         val p = ready()
         if (index in 0 until p.mediaItemCount) {
-            p.seekTo(index, 0L)
-            if (p.playbackState == Player.STATE_IDLE) p.prepare()
-            p.play(); refresh(); updateMetadata(); prefetchAdjacent()
+            p.switchTrack { seekTo(index, 0L) }
+            refresh(); updateMetadata(); prefetchAdjacent()
         }
     }
     suspend fun cycleRepeat() = safeControl("repeat") {
@@ -351,11 +392,18 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
         p.shuffleModeEnabled = !p.shuffleModeEnabled
         refresh()
     }
-    suspend fun speed(value: Float) = safeControl("speed") {
-        ready().setPlaybackSpeed(value.coerceIn(.5f, 2f))
+    suspend fun setSpeed(value: Float) = safeControl("speed") {
+        val p = ready()
+        p.playbackParameters = p.playbackParameters.musicSpeed(value)
+        refresh()
+    }
+    suspend fun setPitchSemitones(value: Int) = safeControl("pitch") {
+        val p = ready()
+        p.playbackParameters = p.playbackParameters.musicPitch(value)
         refresh()
     }
     suspend fun stop(clear: Boolean = false) = safeControl("stop") {
+        cancelSleepTimer()
         controller?.stop()
         if (clear) {
             controller?.clearMediaItems()

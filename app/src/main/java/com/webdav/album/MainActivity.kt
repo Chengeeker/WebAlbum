@@ -160,16 +160,18 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
     val locked = session.locked
     // The selection bar and the player read the same progress in their own draw layers.
     val playerAvailable = !locked && gallery == null
-    val playerEnabled = playerAvailable && musicState.current != null && prefs.musicMiniPlayer && !miniDismissed
-    val playerMotion = LocalLucentStyle.current.motion
+    // A disabled mini player has no artwork anchor to animate to or from.
+    val hasTrack = musicState.current != null
+    val playerMotion = LocalLucentStyle.current.motion && prefs.musicMiniPlayer
     val playerDensity = LocalDensity.current.density
-    val player = remember(connection, playerEnabled, playerMotion, playerDensity) {
-        PlayerExpansion(musicExpanded && musicState.current != null, playerMotion, playerDensity, scope) { open ->
+    val player = remember(connection, playerAvailable, hasTrack, playerMotion, playerDensity) {
+        PlayerExpansion(musicExpanded && hasTrack, playerMotion, playerDensity, scope) { open ->
             miniRevealFromBottom = false
             if (open) miniDismissed = false
             musicExpanded = open
         }
     }
+    val currentPlayer by rememberUpdatedState(player)
     var properties by remember(locked) { mutableStateOf<List<DavItem>?>(null) }
     val propertiesPanel = remember(locked) { MutableTransitionState(false) }
     val videoFactory = remember(app) { androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.Call.Factory { app.client.newCall(it) }) }
@@ -380,11 +382,15 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                             }
                         },
                          galleryCurrentIndex = galleryCurrentIndex,
-                        musicDismissed = miniDismissed && musicState.current != null && prefs.musicMiniPlayer,
+                        musicListFilename = prefs.musicListFilename,
+                        musicDismissed = hasTrack && (miniDismissed || !prefs.musicMiniPlayer),
                         onRestoreMusic = {
-                            miniRevealFromBottom = true
-                            miniDismissed = false
-                            musicExpanded = false // restore the mini card, not fullscreen
+                            if (prefs.musicMiniPlayer) {
+                                miniRevealFromBottom = true
+                                miniDismissed = false
+                            } else {
+                                player.request(true)
+                            }
                         },
                         onGallery = { media, index, source, prepare ->
                              origins = source
@@ -399,8 +405,19 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                             if (activeConnection != null && !locked) {
                                 requestMusicNotification()
                                 scope.launch {
-                                    try { music.playQueue(tracks, index, activeConnection) }
-                                    catch (error: Exception) { message = error.message ?: "播放失败，请检查音频格式或 WebDAV 连接" }
+                                    try {
+                                        music.playQueue(tracks, index, activeConnection)
+                                        // A connection change, lock or navigation can finish before the controller binds.
+                                        if ((prefs.musicOpenPlayer || !prefs.musicMiniPlayer) &&
+                                            !session.locked && gallery == null && routes.lastOrNull()?.name == "root" &&
+                                            activeConnection == app.connection && !currentPlayer.isDragging &&
+                                            music.state.value.current?.scopeId == tracks[index].scopeId
+                                        ) currentPlayer.request(true)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (error: Exception) {
+                                        message = error.message ?: "播放失败，请检查音频格式或 WebDAV 连接"
+                                    }
                                 }
                             }
                         })
@@ -565,6 +582,7 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
     onSelection: (DavItem) -> Unit, onSelectMode: () -> Unit, onSelectAll: () -> Unit, onAction: (Int) -> Unit,
     onColumnsChange: (Int) -> Unit, onSortChange: (AlbumSort) -> Unit, onRangeSelection: (Int, Int, Boolean) -> Unit,
     galleryCurrentIndex: Int?,
+    musicListFilename: Boolean,
     musicDismissed: Boolean,
     selectionBarAlpha: () -> Float,
     onRestoreMusic: () -> Unit,
@@ -926,7 +944,8 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                                     if (tagsReady) {
-                                        Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        Text(if (musicListFilename) track.filename.ifBlank { track.title } else track.title,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.bodyLarge)
                                         Text(track.artist,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis,

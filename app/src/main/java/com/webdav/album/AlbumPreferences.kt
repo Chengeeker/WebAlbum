@@ -54,6 +54,20 @@ class AlbumPreferences(context: Context) {
         private set
     var musicMiniRecovery by mutableStateOf(MiniPlayerRecovery.from(prefs.getString("musicMiniRecovery", "manual")))
         private set
+    var musicOpenPlayer by mutableStateOf(prefs.getBoolean("musicOpenPlayer", false))
+        private set
+    var musicKeepScreenOn by mutableStateOf(prefs.getBoolean("musicKeepScreenOn", false))
+        private set
+    var musicListFilename by mutableStateOf(prefs.getBoolean("musicListFilename", false))
+        private set
+    var musicRoundCover by mutableStateOf(prefs.getBoolean("musicRoundCover", false))
+        private set
+    var musicSkipSilence by mutableStateOf(prefs.getBoolean("musicSkipSilence", false))
+        private set
+    var musicShowTranslation by mutableStateOf(prefs.getBoolean("musicShowTranslation", true))
+        private set
+    var musicLyricOffsetMs by mutableIntStateOf(prefs.getInt("musicLyricOffsetMs", 0).coerceIn(-5000, 5000))
+        private set
     var musicKeepBackground by mutableStateOf(prefs.getBoolean("musicKeepBackground", true))
         private set
     var musicPreloadEnabled by mutableStateOf(prefs.getBoolean("musicPreloadEnabled", true))
@@ -116,6 +130,35 @@ class AlbumPreferences(context: Context) {
     fun updateMusicMiniRecovery(value: MiniPlayerRecovery) {
         check(prefs.edit().putString("musicMiniRecovery", value.key).commit())
         musicMiniRecovery = value
+    }
+    fun updateMusicOpenPlayer(value: Boolean) {
+        prefs.edit().putBoolean("musicOpenPlayer", value).apply()
+        musicOpenPlayer = value
+    }
+    fun updateMusicKeepScreenOn(value: Boolean) {
+        prefs.edit().putBoolean("musicKeepScreenOn", value).apply()
+        musicKeepScreenOn = value
+    }
+    fun updateMusicListFilename(value: Boolean) {
+        prefs.edit().putBoolean("musicListFilename", value).apply()
+        musicListFilename = value
+    }
+    fun updateMusicRoundCover(value: Boolean) {
+        prefs.edit().putBoolean("musicRoundCover", value).apply()
+        musicRoundCover = value
+    }
+    fun updateMusicSkipSilence(value: Boolean) {
+        prefs.edit().putBoolean("musicSkipSilence", value).apply()
+        musicSkipSilence = value
+    }
+    fun updateMusicShowTranslation(value: Boolean) {
+        prefs.edit().putBoolean("musicShowTranslation", value).apply()
+        musicShowTranslation = value
+    }
+    fun updateMusicLyricOffsetMs(value: Int) {
+        val offset = value.coerceIn(-5000, 5000)
+        prefs.edit().putInt("musicLyricOffsetMs", offset).apply()
+        musicLyricOffsetMs = offset
     }
     fun updateMusicKeepBackground(value: Boolean) { check(prefs.edit().putBoolean("musicKeepBackground", value).commit()); musicKeepBackground = value }
     fun updateMusicPreloadEnabled(value: Boolean) { check(prefs.edit().putBoolean("musicPreloadEnabled", value).commit()); musicPreloadEnabled = value }
@@ -180,6 +223,13 @@ class AlbumPreferences(context: Context) {
         .put("columns", columns).put("folderColumns", folderColumns).put("showMediaNames", showMediaNames).put("compactMediaNames", compactMediaNames).put("sortMode", sortMode.key).put("sortDescending", sortDescending).put("predictive", predictive).put("privacy", privacy).put("refresh", refresh)
         .put("cacheThreshold", cacheThreshold)
         .put("musicMiniPlayer", musicMiniPlayer).put("musicMiniRecovery", musicMiniRecovery.key)
+        .put("musicOpenPlayer", musicOpenPlayer)
+        .put("musicKeepScreenOn", musicKeepScreenOn)
+        .put("musicListFilename", musicListFilename)
+        .put("musicRoundCover", musicRoundCover)
+        .put("musicSkipSilence", musicSkipSilence)
+        .put("musicShowTranslation", musicShowTranslation)
+        .put("musicLyricOffsetMs", musicLyricOffsetMs)
         .put("musicKeepBackground", musicKeepBackground)
         .put("musicPreloadEnabled", musicPreloadEnabled).put("musicProgressWavy", musicProgressWavy)
         .put("musicLyricsFontSize", musicLyricsFontSize).put("musicLyricsWeight", musicLyricsWeight)
@@ -202,6 +252,13 @@ class AlbumPreferences(context: Context) {
         val newCompactNames = json.optBoolean("compactMediaNames", false)
         val newMusicMini = json.optBoolean("musicMiniPlayer", true)
         val newMusicMiniRecovery = MiniPlayerRecovery.from(json.optString("musicMiniRecovery", "manual"))
+        val newMusicOpenPlayer = json.optBoolean("musicOpenPlayer", false)
+        val newMusicKeepScreenOn = json.optBoolean("musicKeepScreenOn", false)
+        val newMusicListFilename = json.optBoolean("musicListFilename", false)
+        val newMusicRoundCover = json.optBoolean("musicRoundCover", false)
+        val newMusicSkipSilence = json.optBoolean("musicSkipSilence", false)
+        val newMusicShowTranslation = json.optBoolean("musicShowTranslation", true)
+        val newMusicLyricOffsetMs = json.optInt("musicLyricOffsetMs", 0).coerceIn(-5000, 5000)
         val newMusicBackground = json.optBoolean("musicKeepBackground", true)
         val newMusicPreload = json.optBoolean("musicPreloadEnabled", true)
         val newMusicProgressWavy = json.optBoolean("musicProgressWavy", false)
@@ -220,6 +277,13 @@ class AlbumPreferences(context: Context) {
             .putBoolean("showMediaNames", newShowNames).putBoolean("compactMediaNames", newCompactNames)
             .putBoolean("musicMiniPlayer", newMusicMini)
             .putString("musicMiniRecovery", newMusicMiniRecovery.key)
+            .putBoolean("musicOpenPlayer", newMusicOpenPlayer)
+            .putBoolean("musicKeepScreenOn", newMusicKeepScreenOn)
+            .putBoolean("musicListFilename", newMusicListFilename)
+            .putBoolean("musicRoundCover", newMusicRoundCover)
+            .putBoolean("musicSkipSilence", newMusicSkipSilence)
+            .putBoolean("musicShowTranslation", newMusicShowTranslation)
+            .putInt("musicLyricOffsetMs", newMusicLyricOffsetMs)
             .putBoolean("musicKeepBackground", newMusicBackground)
             .putBoolean("musicPreloadEnabled", newMusicPreload).putBoolean("musicProgressWavy", newMusicProgressWavy)
             .putInt("musicLyricsFontSize", newLyricSize).putInt("musicLyricsWeight", newLyricWeight)
@@ -232,6 +296,13 @@ class AlbumPreferences(context: Context) {
         style = value; columns = newColumns; folderColumns = newFolderColumns
         showMediaNames = newShowNames; compactMediaNames = newCompactNames
         musicMiniPlayer = newMusicMini; musicMiniRecovery = newMusicMiniRecovery
+        musicOpenPlayer = newMusicOpenPlayer
+        musicKeepScreenOn = newMusicKeepScreenOn
+        musicListFilename = newMusicListFilename
+        musicRoundCover = newMusicRoundCover
+        musicSkipSilence = newMusicSkipSilence
+        musicShowTranslation = newMusicShowTranslation
+        musicLyricOffsetMs = newMusicLyricOffsetMs
         musicKeepBackground = newMusicBackground
         musicPreloadEnabled = newMusicPreload; musicProgressWavy = newMusicProgressWavy
         musicLyricsFontSize = newLyricSize; musicLyricsWeight = newLyricWeight

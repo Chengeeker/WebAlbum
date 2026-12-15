@@ -134,6 +134,59 @@ class PreferencesAndLockTest {
         assertEquals(MusicKaraokeMode.ALL, reloaded.musicLyricKaraoke)
     }
 
+    @Test fun playerToolsPersistAndRestoreWithoutChangingOldBackups() {
+        fun checkDefaults(prefs: AlbumPreferences) {
+            assertFalse(prefs.musicOpenPlayer)
+            assertFalse(prefs.musicKeepScreenOn)
+            assertFalse(prefs.musicListFilename)
+            assertFalse(prefs.musicRoundCover)
+            assertFalse(prefs.musicSkipSilence)
+            assertTrue(prefs.musicShowTranslation)
+            assertEquals(0, prefs.musicLyricOffsetMs)
+        }
+        fun checkCustom(prefs: AlbumPreferences) {
+            assertTrue(prefs.musicOpenPlayer)
+            assertTrue(prefs.musicKeepScreenOn)
+            assertTrue(prefs.musicListFilename)
+            assertTrue(prefs.musicRoundCover)
+            assertTrue(prefs.musicSkipSilence)
+            assertFalse(prefs.musicShowTranslation)
+            assertEquals(-300, prefs.musicLyricOffsetMs)
+        }
+        val prefs = AlbumPreferences(app)
+        checkDefaults(prefs)
+        prefs.updateMusicOpenPlayer(true)
+        prefs.updateMusicKeepScreenOn(true)
+        prefs.updateMusicListFilename(true)
+        prefs.updateMusicRoundCover(true)
+        prefs.updateMusicSkipSilence(true)
+        prefs.updateMusicShowTranslation(false)
+        prefs.updateMusicLyricOffsetMs(-300)
+        checkCustom(AlbumPreferences(app))
+        val backup = prefs.exportSettings()
+        val legacy = org.json.JSONObject(backup).apply {
+            remove("musicOpenPlayer")
+            remove("musicKeepScreenOn")
+            remove("musicListFilename")
+            remove("musicRoundCover")
+            remove("musicSkipSilence")
+            remove("musicShowTranslation")
+            remove("musicLyricOffsetMs")
+        }
+        prefs.importSettings(legacy.toString())
+        checkDefaults(prefs)
+        checkDefaults(AlbumPreferences(app))
+        prefs.importSettings(backup)
+        checkCustom(prefs)
+        checkCustom(AlbumPreferences(app))
+
+        prefs.updateMusicLyricOffsetMs(Int.MIN_VALUE)
+        assertEquals(-5000, AlbumPreferences(app).musicLyricOffsetMs)
+        prefs.importSettings(legacy.put("musicLyricOffsetMs", 99999).toString())
+        assertEquals(5000, prefs.musicLyricOffsetMs)
+        assertEquals(5000, AlbumPreferences(app).musicLyricOffsetMs)
+    }
+
     @Test fun mediaSaveDirectoriesAreIndependentAndLegacyFoldersMigrateSafely() {
         val old = AlbumPreferences(app)
         old.updateDownloadTree("content://test/tree/legacy")

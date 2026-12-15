@@ -157,7 +157,7 @@ private fun elapsed(ms: Long): String {
 }
 private fun currentLyric(lyrics: MusicLyrics, now: Long, fallback: String): String =
     lyrics.lines.lastOrNull { it.timeMs <= now }?.text
-        ?: lyrics.plain.lineSequence().firstOrNull { it.isNotBlank() }
+        ?: lyrics.plain.takeUnless { lyrics.isTimed }?.lineSequence()?.firstOrNull { it.isNotBlank() }
         ?: fallback.ifBlank { "暂无歌词" }
 
 /** Compact mini-player: no progress rail; only metadata and playback actions. */
@@ -167,6 +167,7 @@ internal val miniPlayerCompactRowHeight = 58.dp
 internal fun GreenMusicMiniPlayer(
     music: WebAlbumMusicPlayback, onOpen: () -> Unit,
     onDismiss: () -> Unit,
+    prefs: AlbumPreferences,
     modifier: Modifier = Modifier, artworkModifier: Modifier = Modifier,
     metadataModifier: Modifier = Modifier,
     renderGlassBackground: Boolean = true,
@@ -175,8 +176,12 @@ internal fun GreenMusicMiniPlayer(
     val state by music.state.collectAsState()
     val track = state.current ?: return
     val glassTokens = rememberMiniPlayerGlassTokens()
-    val lyric by music.lyrics.collectAsState()
-    val position by music.position.collectAsState()
+    val rawLyric by music.lyrics.collectAsState()
+    val lyric = remember(rawLyric, prefs.musicShowTranslation) {
+        rawLyric.forDisplay(prefs.musicShowTranslation)
+    }
+    val playbackPosition by music.position.collectAsState()
+    val position = lyricClock(playbackPosition, prefs.musicLyricOffsetMs)
     val scope = rememberCoroutineScope()
     var showMiniQueue by remember { mutableStateOf(false) }
     val nextIndex = remember(state.index, state.songs.size, state.shuffle) {
@@ -575,7 +580,7 @@ private fun GreenMusicLyricPanel(
                 (mainHeight + translated + rowPadPx).coerceAtLeast(1)
             }
         }
-        val observedRowHeights = remember(lyric.lines, widthPx) {
+        val observedRowHeights = remember(rowEstimates, widthPx) {
             mutableStateMapOf<Int, Int>()
         }
         // Rows are independently measured when materialized. The current
@@ -588,7 +593,7 @@ private fun GreenMusicLyricPanel(
         val geometry = remember(rowHeights, viewportPx, gapPx, current) {
             lyricScrollGeometry(viewportPx, rowHeights, gapPx, current)
         }
-        val scrollState = remember(lyric.lines, widthPx, viewportPx) {
+        val scrollState = remember(lyric.lines, widthPx, viewportPx, mainStyle) {
             val i = geometry.startsPx.indexOfLast { it <= geometry.targetPx }
                 .coerceIn(0, lyric.lines.lastIndex)
             val offset = (geometry.targetPx - geometry.startsPx[i]).toInt()
@@ -773,14 +778,19 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
 ) {
     val state by music.state.collectAsState()
     val track = state.current
-    val lyric by music.lyrics.collectAsState()
+    val rawLyric by music.lyrics.collectAsState()
+    val lyric = remember(rawLyric, prefs.musicShowTranslation) {
+        rawLyric.forDisplay(prefs.musicShowTranslation)
+    }
     val loadingLyrics by music.lyricsLoading.collectAsState()
     val position by music.position.collectAsState()
+    val lyricPosition = lyricClock(position, prefs.musicLyricOffsetMs)
     val duration by music.duration.collectAsState()
     val scope = rememberCoroutineScope()
     var showLyrics by remember(track?.scopeId) { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
-    var showSpeed by remember { mutableStateOf(false) }
+    var tool by remember { mutableStateOf<MusicTool?>(null) }
+    MusicScreenAwake(expanded && state.playing && prefs.musicKeepScreenOn)
     var draggedPosition by remember { mutableStateOf<Float?>(null) }
     val controls = Modifier.graphicsLayer {
         translationY = player.top
@@ -790,12 +800,12 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
         translationY = player.headerOffset
         alpha = fullContentAlpha(player.progress)
     }
-    val pullDown = if (showLyrics || showQueue || showSpeed) Modifier
+    val pullDown = if (showLyrics || showQueue || tool != null) Modifier
         else Modifier.playerPullDown(player)
     LaunchedEffect(expanded) {
         if (!expanded) {
             showQueue = false
-            showSpeed = false
+            tool = null
             showLyrics = false // ensure the album cover is the shared mini-player endpoint
         }
     }
@@ -839,9 +849,11 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                 verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = hapticClick(onBack)) { Icon(Icons.Rounded.KeyboardArrowDown, "收起播放器") }
                 Spacer(Modifier.weight(1f))
-                Text("正在播放", style = MaterialTheme.typography.labelMedium)
+                PlayerTimerTitle(music.sleepTimer)
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = hapticClick { showQueue = true }) { Icon(Icons.Rounded.QueueMusic, "播放队列") }
+                IconButton(onClick = hapticClick { tool = MusicTool.TIMER }) {
+                    Icon(Icons.Rounded.Timer, "睡眠定时")
+                }
             }
             Column(Modifier.fillMaxWidth().then(pullDown).then(header)
                 .padding(top = 10.dp, bottom = 12.dp)) {
@@ -883,7 +895,8 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                                         modifier = Modifier.playerArtwork(player),
                                         label = "fullscreen-song-crossfade") { song ->
                                         GreenMusicCover(song, Modifier.fillMaxSize()
-                                            .clickable(onClick = hapticClick { showLyrics = true }), 28.dp)
+                                            .clickable(onClick = hapticClick { showLyrics = true }),
+                                            if (prefs.musicRoundCover) coverSize / 2 else 28.dp)
                                     }
                                 }
                             }
@@ -898,11 +911,11 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(if (loadingLyrics) "正在读取歌词…"
-                                    else currentLyric(lyric, position, track.artist),
+                                    else currentLyric(lyric, lyricPosition, track.artist),
                                     textAlign = TextAlign.Center,
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (!loadingLyrics) currentMusicLyricLine(lyric, position)
+                                if (!loadingLyrics) currentMusicLyricLine(lyric, lyricPosition)
                                     ?.translation?.takeIf { it.isNotBlank() }?.let { translation ->
                                         Text(translation, textAlign = TextAlign.Center,
                                             style = MaterialTheme.typography.bodySmall,
@@ -915,8 +928,8 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                     }
                 },
                 lyrics = {
-                    GreenMusicLyricPanel(lyric, position, duration, prefs,
-                        onSeek = { ms -> scope.launch { music.seek(ms) } },
+                    GreenMusicLyricPanel(lyric, lyricPosition, lyricClock(duration, prefs.musicLyricOffsetMs), prefs,
+                        onSeek = { ms -> scope.launch { music.seek(lyricSeek(ms, prefs.musicLyricOffsetMs)) } },
                         modifier = Modifier.fillMaxSize().then(controls))
                 },
             )
@@ -976,19 +989,11 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                 IconButton(onClick = hapticClick { showLyrics = !showLyrics }) {
                     Icon(Icons.Outlined.Lyrics, if (showLyrics) "封面" else "歌词")
                 }
-                Box {
-                    IconButton(onClick = hapticClick { showSpeed = true }) {
-                        Icon(Icons.Rounded.Speed, "倍速")
-                    }
-                    DropdownMenu(expanded = showSpeed, onDismissRequest = { showSpeed = false }) {
-                        listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
-                            DropdownMenuItem(text = { Text(speed.toString() + "×") },
-                                onClick = {
-                                    showSpeed = false
-                                    scope.launch { music.speed(speed) }
-                                })
-                        }
-                    }
+                IconButton(onClick = hapticClick { tool = MusicTool.LYRICS }) {
+                    Icon(Icons.Rounded.Tune, "歌词设置")
+                }
+                IconButton(onClick = hapticClick { tool = MusicTool.SOUND }) {
+                    Icon(Icons.Rounded.Speed, "速度与音调")
                 }
                 IconButton(onClick = hapticClick { showQueue = true }) {
                     Icon(Icons.Rounded.QueueMusic, "播放队列")
@@ -1001,6 +1006,7 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
         }
     }
     if (showQueue) GreenMusicQueueSheet(music) { showQueue = false }
+    tool?.let { MusicToolSheet(it, music, prefs) { tool = null } }
     }
 }
 

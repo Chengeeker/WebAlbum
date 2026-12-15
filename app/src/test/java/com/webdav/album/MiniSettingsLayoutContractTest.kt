@@ -18,18 +18,23 @@ class MiniSettingsLayoutContractTest {
 
     @Test fun playbackSectionPutsAllSwitchesBeforeAllChoices() {
         val s = segment(source("MusicSettings.kt"),
-            "LucentSection(\"播放与交互\")", "LucentSection(\"歌词界面\")")
+            "LucentSection(\"播放与交互\")", "LucentSection(\"列表与外观\")")
         val kinds = Regex("LucentToggle\\(|LucentChoiceRow\\(")
             .findAll(s).map { if (it.value.startsWith("LucentToggle")) "switch" else "choice" }.toList()
-        assertEquals(listOf("switch", "switch", "switch", "choice", "choice"), kinds)
+        assertEquals(List(6) { "switch" } + "choice", kinds)
+        val appearance = segment(source("MusicSettings.kt"),
+            "LucentSection(\"列表与外观\")", "MusicLyricSettings(prefs)")
+        assertTrue(appearance.contains("LucentToggle("))
+        assertTrue(appearance.indexOf("LucentChoiceRow(") > appearance.lastIndexOf("LucentToggle("))
+        assertEquals(2, Regex("LucentChoiceRow\\(").findAll(appearance).count())
     }
 
     @Test fun lyricSectionPutsAllSwitchesBeforeAllChoices() {
         val s = segment(source("MusicSettings.kt"),
-            "LucentSection(\"歌词界面\")", "LucentSection(\"后台通知\")")
+            "LucentSection(\"歌词界面\")", "LyricOffsetSetting(prefs)")
         val kinds = Regex("LucentToggle\\(|LucentChoiceRow\\(")
             .findAll(s).map { if (it.value.startsWith("LucentToggle")) "switch" else "choice" }.toList()
-        assertEquals(listOf("switch", "switch", "switch", "choice", "choice", "choice"), kinds)
+        assertEquals(List(4) { "switch" } + List(3) { "choice" }, kinds)
     }
 
     @Test fun miniPlayerDoesNotComposeAnyProgressRail() {
