@@ -42,12 +42,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import dev.chengeeker.lucent.review.recordBackdrop
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -102,7 +105,7 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
     var musicExpanded by remember { mutableStateOf(false) }
     // Session-only: swiping the bar down hides UI but does not stop MediaSession.
     var miniDismissed by rememberSaveable { mutableStateOf(false) }
-    // A restored mini bar slides upwards; fullscreen-to-mini uses shared elements.
+    // A manually restored mini bar slides up independently of the full player.
     var miniRevealFromBottom by remember { mutableStateOf(false) }
     var observedMusicTrack by remember { mutableStateOf(musicState.current?.scopeId) }
     var observedMusicPlaying by remember { mutableStateOf(musicState.playing) }
@@ -110,6 +113,7 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
     // (or a conscious tap on the top-bar action / new music file) may undo it.
     LaunchedEffect(musicState.current?.scopeId, musicState.playing, prefs.musicMiniRecovery) {
         val currentTrack = musicState.current?.scopeId
+        if (currentTrack == null) musicExpanded = false
         val switched = observedMusicTrack != null && currentTrack != null &&
             observedMusicTrack != currentTrack
         val resumed = !observedMusicPlaying && musicState.playing && currentTrack != null
@@ -154,6 +158,18 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
     var folderError by remember { mutableStateOf<String?>(null) }
     var initializedConnection by remember { mutableStateOf<Connection?>(null) }
     val locked = session.locked
+    // The selection bar and the player read the same progress in their own draw layers.
+    val playerAvailable = !locked && gallery == null
+    val playerEnabled = playerAvailable && musicState.current != null && prefs.musicMiniPlayer && !miniDismissed
+    val playerMotion = LocalLucentStyle.current.motion
+    val playerDensity = LocalDensity.current.density
+    val player = remember(connection, playerEnabled, playerMotion, playerDensity) {
+        PlayerExpansion(musicExpanded && musicState.current != null, playerMotion, playerDensity, scope) { open ->
+            miniRevealFromBottom = false
+            if (open) miniDismissed = false
+            musicExpanded = open
+        }
+    }
     var properties by remember(locked) { mutableStateOf<List<DavItem>?>(null) }
     val propertiesPanel = remember(locked) { MutableTransitionState(false) }
     val videoFactory = remember(app) { androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.Call.Factory { app.client.newCall(it) }) }
@@ -313,7 +329,9 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
         dev.chengeeker.lucent.review.ReviewBackdrop(miniBackdropLayer)
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Box(Modifier.fillMaxSize().recordBackdrop(miniBackdrop)) {
+        Box(Modifier.fillMaxSize()
+            .then(if ((musicExpanded && musicState.current != null) || player.moving) Modifier.clearAndSetSemantics { } else Modifier)
+            .recordBackdrop(miniBackdrop)) {
         PageStack(routes.toList()) { route ->
             when (route.name) {
                 "root" -> {
@@ -335,7 +353,8 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                     }
                     else BrowsePage(config, folders, snapshots, prefs.columns, prefs.folderColumns, prefs.showMediaNames, prefs.compactMediaNames,
                         musicState.current != null && prefs.musicMiniPlayer && !miniDismissed && !musicExpanded, music, prefs.sortMode, prefs.sortDescending, captureTimes, loading, folderError, selecting, selected,
-                         onBack = { load(folders.dropLast(1)) }, onFolder = { load(folders + it.url) },
+                        selectionBarAlpha = { miniContentAlpha(player.progress) },
+                        onBack = { load(folders.dropLast(1)) }, onFolder = { load(folders + it.url) },
                         onRefresh = { cancelPrefetch(); folderCache.clear(); load(folders, force = true) }, onSettings = { open("settings") },
                         onSelection = { item -> selecting = true; if (item.url in selected) selected.remove(item.url) else selected.add(item.url) },
                         onSelectMode = { selecting = !selecting; selected.clear() },
@@ -440,19 +459,11 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
         ) {
         GreenMusicPlayerTransition(
             music = music, prefs = prefs, expanded = musicExpanded,
-            available = !locked && gallery == null,
+            available = playerAvailable,
+            player = player,
             miniDismissed = miniDismissed,
             selecting = selecting && routes.lastOrNull()?.name == "root",
             revealFromBottom = miniRevealFromBottom,
-            onExpand = {
-                miniRevealFromBottom = false
-                miniDismissed = false
-                musicExpanded = true
-            },
-            onCollapse = {
-                miniRevealFromBottom = false
-                musicExpanded = false
-            },
             onDismissMini = {
                 miniRevealFromBottom = true
                 miniDismissed = true
@@ -555,6 +566,7 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
     onColumnsChange: (Int) -> Unit, onSortChange: (AlbumSort) -> Unit, onRangeSelection: (Int, Int, Boolean) -> Unit,
     galleryCurrentIndex: Int?,
     musicDismissed: Boolean,
+    selectionBarAlpha: () -> Float,
     onRestoreMusic: () -> Unit,
     onGallery: (List<GalleryMedia>, Int, Map<Int, GalleryOrigin>, suspend (Int) -> Unit) -> Unit,
     onAudio: (List<MusicTrack>, Int) -> Unit) {
@@ -668,7 +680,7 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
             // bar fades in. On exit the bar fades out before MINI lowers.
             AnimatedVisibility(
                 visible = selecting && path == folders,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = selectionBarAlpha() },
                 enter = if (motion) fadeIn(tween(
                     MiniSelectionMotionTiming.BAR_FADE_IN_MS,
                     delayMillis = if (miniVisible) MiniSelectionMotionTiming.BAR_FADE_IN_DELAY_MS else 0,

@@ -14,7 +14,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,6 +34,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -166,8 +168,9 @@ internal fun GreenMusicMiniPlayer(
     music: WebAlbumMusicPlayback, onOpen: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier, artworkModifier: Modifier = Modifier,
-    titleModifier: Modifier = Modifier,
+    metadataModifier: Modifier = Modifier,
     renderGlassBackground: Boolean = true,
+    drag: PlayerDrag,
 ) {
     val state by music.state.collectAsState()
     val track = state.current ?: return
@@ -179,7 +182,7 @@ internal fun GreenMusicMiniPlayer(
     val nextIndex = remember(state.index, state.songs.size, state.shuffle) {
         if (state.songs.isEmpty()) 0 else (state.index + 1) % state.songs.size
     }
-    // Down swipes belong to the bar; horizontal gestures stay in the song frame.
+    // Vertical gestures belong to the bar; horizontal gestures stay in the song frame.
     val latestDismiss by rememberUpdatedState(hapticClick(onDismiss))
     // Gesture coordinates must stay anchored while the glass moves. The old
     // pointerInput lived INSIDE this translating Surface: local pointer
@@ -198,57 +201,35 @@ internal fun GreenMusicMiniPlayer(
     val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     BackHandler(enabled = showMiniQueue) { showMiniQueue = false }
     // Attach this observer to the STATIC outer Box, not to the translating
-    // Surface. Only touches beginning in the compact bottom row can dismiss;
+    // Surface. Only touches beginning in the compact bottom row can pull;
     // the inline queue above remains free for normal vertical scrolling.
-    val miniBarSwipe = Modifier.pointerInput(Unit) {
+    val miniBarSwipe = Modifier.pointerInput(drag) {
         val touchSlop = 7.dp.toPx()
         val dismissThreshold = 14.dp.toPx()
         val minimumFling = 550.dp.toPx()
-        val barTouchHeight = (miniPlayerCompactRowHeight + 8.dp).toPx()
+        val barTouchHeight = miniPlayerCompactRowHeight.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(
                 requireUnconsumed = false,
                 pass = PointerEventPass.Initial,
             )
-            // Parent coordinates do NOT move with the child glass layer.
-            if (down.position.y < size.height - barTouchHeight) {
-                do {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                } while (event.changes.any { it.pressed })
-                return@awaitEachGesture
-            }
-            val tracker = VelocityTracker()
-            tracker.addPosition(down.uptimeMillis, down.position)
-            var verticalClaimed = false
-            var horizontalClaimed = false
-            var completed = false
-            do {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                tracker.addPosition(change.uptimeMillis, change.position)
-                val dx = change.position.x - down.position.x
-                val dy = change.position.y - down.position.y
-                if (!verticalClaimed && !horizontalClaimed) {
-                    when (miniPlayerSwipeIntent(dx, dy, touchSlop)) {
-                        1 -> {
-                            verticalClaimed = true
-                            restoreJob?.cancel()
-                        }
-                        -1 -> horizontalClaimed = true
-                    }
-                }
-                if (verticalClaimed) {
-                    // Follow the finger in one direct GPU translation; NO
-                    // per-frame tween and NO alpha oscillation on the glass.
+            if (down.position.y < size.height - barTouchHeight) return@awaitEachGesture
+            trackPlayerPull(down, PlayerPullGesture(
+                drag, touchSlop,
+                onPullStart = {
+                    restoreJob?.cancel()
+                    dismissDrag = 0f
+                    showMiniQueue = false
+                },
+                onDismissMove = { dy ->
+                    restoreJob?.cancel()
                     dismissDrag = (dy.coerceAtLeast(0f) * .65f)
                         .coerceAtMost(44.dp.toPx())
-                    change.consume()
-                }
-                if (!change.pressed) {
-                    completed = true
-                    if (verticalClaimed && isMiniPlayerDismissSwipe(
+                },
+                onDismissEnd = { dx, dy, velocity ->
+                    if (velocity != null && isMiniPlayerDismissSwipe(
                             dx, dy, dismissThreshold,
-                            velocityY = tracker.calculateVelocity().y,
+                            velocityY = velocity,
                             minimumFling = minimumFling,
                         )
                     ) {
@@ -256,19 +237,11 @@ internal fun GreenMusicMiniPlayer(
                     } else if (dismissDrag > 0f) {
                         springBack()
                     }
-                    break
-                }
-            } while (true)
-            // If Android cancels the gesture, restore the anchored card.
-            if (!completed && verticalClaimed && dismissDrag > 0f) {
-                springBack()
-            }
+                },
+            ))
         }
     }
-    // No second capsule outline while the fullscreen fill boundary is moving.
-    // Keep the shared album art/title in this tree, but hand ALL background,
-    // refraction rim and shadow painting to the morphing fullscreen RoundRect.
-    // The normal Review glass returns only after that shape fully collapses.
+    // The moving outline owns the background until the compact glass takes over.
     val glassDecoration = if (renderGlassBackground)
         Modifier.miniPlayerGlassBackground(glassTokens)
     else Modifier
@@ -333,8 +306,8 @@ internal fun GreenMusicMiniPlayer(
                             fadeArtwork = false,
                         )
                         Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(song.title, modifier = if (step == 0) titleModifier else Modifier,
+                        Column(Modifier.weight(1f).then(if (step == 0) metadataModifier else Modifier)) {
+                            Text(song.title,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = glassTokens.primary)
@@ -774,12 +747,30 @@ private fun MusicPlayerButtons(music: WebAlbumMusicPlayback, state: MusicPlaybac
     }
 }
 
+private fun Modifier.playerArtwork(player: PlayerExpansion) = graphicsLayer {
+    val full = player.fullArtwork
+    val mini = player.miniArtwork
+    if (player.moving && full.width > 0f && mini.width > 0f) {
+        val frame = player.artworkFrame
+        transformOrigin = TransformOrigin(0f, 0f)
+        translationX = frame.left - full.left
+        translationY = frame.top - full.top
+        scaleX = frame.width / full.width
+        scaleY = scaleX
+        // Compensate for layer scale so the small cover retains its 10dp corners.
+        val radius = (10f + 18f * player.progress).dp.toPx() / scaleX
+        shape = RoundedCornerShape(radius)
+        clip = true
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPreferences,
     onBack: () -> Unit, modifier: Modifier = Modifier,
-    expanded: Boolean = true,
-    artworkModifier: Modifier = Modifier, titleModifier: Modifier = Modifier) {
+    expanded: Boolean,
+    player: PlayerExpansion,
+) {
     val state by music.state.collectAsState()
     val track = state.current
     val lyric by music.lyrics.collectAsState()
@@ -791,16 +782,16 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
     var showQueue by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var draggedPosition by remember { mutableStateOf<Float?>(null) }
-    // Preserve the cover and title as the only shared moving elements.
-    // Everything else exits quickly while the hero flight continues to travel.
-    val nonCoreAlpha by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = if (prefs.style.motion) tween(
-            durationMillis = if (expanded) 165 else 70,
-            delayMillis = if (expanded) 95 else 0,
-        ) else snap(),
-        label = "greenmusic-noncore-fast-exit",
-    )
+    val controls = Modifier.graphicsLayer {
+        translationY = player.top
+        alpha = fullContentAlpha(player.progress)
+    }
+    val header = Modifier.graphicsLayer {
+        translationY = player.headerOffset
+        alpha = fullContentAlpha(player.progress)
+    }
+    val pullDown = if (showLyrics || showQueue || showSpeed) Modifier
+        else Modifier.playerPullDown(player)
     LaunchedEffect(expanded) {
         if (!expanded) {
             showQueue = false
@@ -832,7 +823,7 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
         MaterialTheme.colorScheme.surface
     ))
     Box(modifier.fillMaxSize()
-        .drawBehind { drawRect(gradient, alpha = nonCoreAlpha) }
+        .drawBehind { drawRect(gradient, alpha = playerTintAlpha(player.progress)) }
         .systemBarsPadding()) {
         if (track == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -841,7 +832,10 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
             return@Box
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-            Row(Modifier.fillMaxWidth().height(56.dp).graphicsLayer { alpha = nonCoreAlpha },
+            Row(Modifier.fillMaxWidth().height(56.dp).then(pullDown).graphicsLayer {
+                translationY = player.headerOffset
+                alpha = player.toolbarAlpha
+            },
                 verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = hapticClick(onBack)) { Icon(Icons.Rounded.KeyboardArrowDown, "收起播放器") }
                 Spacer(Modifier.weight(1f))
@@ -849,12 +843,12 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = hapticClick { showQueue = true }) { Icon(Icons.Rounded.QueueMusic, "播放队列") }
             }
-            Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp)) {
-                Text(track.title, modifier = titleModifier, fontSize = 24.sp, lineHeight = 29.sp,
+            Column(Modifier.fillMaxWidth().then(pullDown).then(header)
+                .padding(top = 10.dp, bottom = 12.dp)) {
+                Text(track.title, fontSize = 24.sp, lineHeight = 29.sp,
                     fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
                 Text(track.artist.ifBlank { "未知歌手" },
-                    modifier = Modifier.graphicsLayer { alpha = nonCoreAlpha },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -864,7 +858,8 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                 lyricsVisible = showLyrics,
                 expanded = expanded,
                 onChange = { showLyrics = it },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                moving = player.moving,
+                modifier = Modifier.weight(1f).fillMaxWidth().then(pullDown),
                 album = {
                     // Keep this node mounted even while lyrics are displayed.
                     // Decoding the cover again on return caused a brief placeholder flash.
@@ -879,8 +874,13 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                                 contentAlignment = Alignment.Center) {
                                 val coverSize = minOf(maxWidth, maxHeight, 320.dp)
                                     .coerceAtLeast(1.dp)
-                                Box(artworkModifier.size(coverSize)) {
+                                // The outer box is never transformed. Scaling its child leaves
+                                // the measured destination stable even during a reversal.
+                                Box(Modifier.size(coverSize).onGloballyPositioned {
+                                    player.fullArtwork = Rect(it.positionInRoot(), it.size.toSize())
+                                }) {
                                     Crossfade(targetState = track, animationSpec = tween(220),
+                                        modifier = Modifier.playerArtwork(player),
                                         label = "fullscreen-song-crossfade") { song ->
                                         GreenMusicCover(song, Modifier.fillMaxSize()
                                             .clickable(onClick = hapticClick { showLyrics = true }), 28.dp)
@@ -892,7 +892,7 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                         // lyrics: reserve enough height for two lines of each.
                         Box(Modifier.fillMaxWidth().height(112.dp),
                             contentAlignment = Alignment.Center) {
-                            Column(Modifier.fillMaxWidth().graphicsLayer { alpha = nonCoreAlpha }
+                            Column(Modifier.fillMaxWidth().then(controls)
                                 .clickable(onClick = hapticClick { showLyrics = true })
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -917,11 +917,11 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
                 lyrics = {
                     GreenMusicLyricPanel(lyric, position, duration, prefs,
                         onSeek = { ms -> scope.launch { music.seek(ms) } },
-                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = nonCoreAlpha })
+                        modifier = Modifier.fillMaxSize().then(controls))
                 },
             )
             // Keep its layout measured so the album cover and title do not jump.
-            Column(Modifier.graphicsLayer { alpha = nonCoreAlpha }) {
+            Column(controls) {
             Spacer(Modifier.height(12.dp))
             val sliderInteractionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Slider(

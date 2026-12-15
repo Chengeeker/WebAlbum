@@ -34,6 +34,7 @@ internal fun GreenMusicAlbumLyricsSwitcher(
     trackKey: String,
     lyricsVisible: Boolean,
     expanded: Boolean,
+    moving: Boolean,
     onChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     album: @Composable () -> Unit,
@@ -48,7 +49,9 @@ internal fun GreenMusicAlbumLyricsSwitcher(
     var dragging by remember(trackKey) { mutableStateOf(false) }
     val easing = remember { CubicBezierEasing(.215f, .61f, .355f, 1f) }
 
-    BoxWithConstraints(modifier.clipToBounds()) {
+    // The moving cover travels outside its resting slot. The parent player's
+    // rounded outline is the clip during this flight; keep the pager clip otherwise.
+    BoxWithConstraints(if (moving) modifier else modifier.clipToBounds()) {
         val width = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
 
         LaunchedEffect(trackKey, lyricsVisible, expanded, width, motion, dragging) {
@@ -63,7 +66,7 @@ internal fun GreenMusicAlbumLyricsSwitcher(
             }
         }
 
-        val x = if (dragging) fingerX else displacement.value
+        val x = if (moving) 0f else if (dragging) fingerX else displacement.value
         val positions = musicPagesOffset(x, width)
 
         Box(Modifier.fillMaxSize().pointerInput(trackKey, width) {

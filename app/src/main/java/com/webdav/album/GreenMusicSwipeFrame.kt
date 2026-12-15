@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
@@ -21,13 +24,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.sign
 
-/**
- * Adapted from GreenMusic.ui.SwipeFrame: elastic horizontal song switching,
- * fling-threshold-aware finishing and cubic bezier settlement.
- */
 /** Down-swipe must dominate horizontal song-switch gestures. */
 internal fun isMiniPlayerDismissSwipe(
     deltaX: Float, deltaY: Float, minimumDown: Float,
@@ -38,14 +36,107 @@ internal fun isMiniPlayerDismissSwipe(
         (deltaY >= minimumDown * .55f && velocityY >= minimumFling))
 }
 
-/** Do not permanently lock out a slightly diagonal initial gesture.
- * Positive = vertical dismissal, negative = horizontal skip, zero = undecided. */
+/** Positive = vertical, negative = horizontal skip, zero = still undecided. */
 internal fun miniPlayerSwipeIntent(dx: Float, dy: Float, slop: Float): Int = when {
-    dy > slop && dy > abs(dx) * 1.05f -> 1
+    abs(dy) > slop && abs(dy) > abs(dx) * 1.05f -> 1
     abs(dx) > slop && abs(dx) > abs(dy) * 1.45f -> -1
     else -> 0
 }
 
+/** One lock per pointer stream. Reversing a pull must never turn it into a dismissal. */
+internal class PlayerPullGesture(
+    private val drag: PlayerDrag,
+    private val slop: Float,
+    private val onPullStart: () -> Unit = {},
+    private val onDismissMove: ((Float) -> Unit)? = null,
+    private val onDismissEnd: (Float, Float, Float?) -> Unit = { _, _, _ -> },
+) {
+    enum class Action { Pending, Pass, Pull, Dismiss }
+
+    private var action = Action.Pending
+    var distance = Offset.Zero
+        private set
+
+    fun move(delta: Offset): Action {
+        distance += delta
+        val first = action == Action.Pending
+        if (first) {
+            val intent = miniPlayerSwipeIntent(distance.x, distance.y, slop)
+            action = when {
+                intent == 0 -> Action.Pending
+                intent == -1 -> Action.Pass
+                onDismissMove != null && distance.y > 0f -> Action.Dismiss
+                onDismissMove == null && distance.y < 0f -> Action.Pass
+                drag.start() -> Action.Pull
+                else -> Action.Pass
+            }
+        }
+        when (action) {
+            Action.Pull -> {
+                if (first) onPullStart()
+                val dy = if (first) distance.y - sign(distance.y) * slop else delta.y
+                if (dy != 0f) drag.move(dy)
+            }
+            Action.Dismiss -> onDismissMove?.invoke(distance.y)
+            else -> Unit
+        }
+        return action
+    }
+
+    fun end(velocityY: Float?) {
+        when (action) {
+            Action.Pull -> drag.end(velocityY)
+            Action.Dismiss -> onDismissEnd(distance.x, distance.y, velocityY)
+            else -> Unit
+        }
+    }
+}
+
+internal suspend fun AwaitPointerEventScope.trackPlayerPull(
+    down: PointerInputChange, gesture: PlayerPullGesture,
+) {
+    if (down.isConsumed || currentEvent.changes.size != 1) return
+    val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, Offset.Zero) }
+    var velocityY: Float? = null
+    try {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.singleOrNull() ?: break
+            // Compose delivers cancellation as a consumed UP or coroutine cancellation.
+            if (change.id != down.id || change.isConsumed) break
+            // Use frame-local deltas so closing the inline queue cannot move the finger.
+            val action = gesture.move(change.position - change.previousPosition)
+            tracker.addPosition(change.uptimeMillis, gesture.distance)
+            when (action) {
+                PlayerPullGesture.Action.Pass -> return
+                PlayerPullGesture.Action.Pending -> {
+                    if (!change.pressed) return
+                    awaitPointerEvent(PointerEventPass.Final)
+                    if (change.isConsumed) return
+                }
+                else -> {
+                    change.consume()
+                    if (!change.pressed) {
+                        velocityY = tracker.calculateVelocity().y
+                        break
+                    }
+                }
+            }
+        }
+    } finally {
+        gesture.end(velocityY)
+    }
+}
+
+internal fun Modifier.playerPullDown(drag: PlayerDrag): Modifier = pointerInput(drag) {
+    val slop = 7.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        trackPlayerPull(down, PlayerPullGesture(drag, slop))
+    }
+}
+
+/** Elastic horizontal song switching, adapted from GreenMusic.ui.SwipeFrame. */
 @Composable
 internal fun GreenMusicSwipeFrame(
     key: Any,
@@ -76,7 +167,7 @@ internal fun GreenMusicSwipeFrame(
             previousKey = key
         }
     }
-    // A WebDAV/Media3 selection can take one or more frames. Keep the NEXT
+    // A Media3 selection can take one or more frames. Keep the NEXT
     // song onscreen at the completed swipe position until the model's key
     // advances. This prevents a frame of the old song snapping back.
     LaunchedEffect(awaitingTrack, key) {
@@ -125,7 +216,8 @@ internal fun GreenMusicSwipeFrame(
                 var completed = false
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    val change = event.changes.singleOrNull() ?: break
+                    if (change.id != down.id || change.isConsumed) break
                     val delta = change.position - down.position
                     tracker.addPosition(change.uptimeMillis, change.position)
                     if (!horizontal && !vertical) {

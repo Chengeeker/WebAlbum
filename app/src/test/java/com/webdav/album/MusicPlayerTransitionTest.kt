@@ -1,31 +1,136 @@
 package com.webdav.album
 
+import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusicPlayerTransitionTest {
-    @Test fun capsuleFillIsTheSoleOutlineOwnerDuringOpeningAndClosing() {
-        // Opening: the requested full player owns the visible outline immediately.
-        assertTrue(capsuleFillOwnsBoundary(
-            fullRequested = true, fullCurrent = false, fullIdle = true))
-        // Fully open: the mini-player is not allowed to draw a second rim.
-        assertTrue(capsuleFillOwnsBoundary(
-            fullRequested = true, fullCurrent = true, fullIdle = true))
-        // Closing: fullscreen is still drawing the shrinking outline.
-        assertTrue(capsuleFillOwnsBoundary(
-            fullRequested = false, fullCurrent = true, fullIdle = false))
-        // The animated visibility state may have switched to false while
-        // the exit is still running: its rim still owns the frame.
-        assertTrue(capsuleFillOwnsBoundary(
-            fullRequested = false, fullCurrent = false, fullIdle = false))
-        // Only once the morph has ENDED may Review glass restore its own rim.
-        assertFalse(capsuleFillOwnsBoundary(
-            fullRequested = false, fullCurrent = false, fullIdle = true))
+    @Test fun dragMovesTheTopOnePixelPerPixelAndReversesWithoutChangingPage() = runBlocking {
+        val requests = mutableListOf<Boolean>()
+        val player = PlayerExpansion(false, true, 2f, this) { requests.add(it) }
+        player.travelPx = playerCapsule(800f, 1600f, 2f, 48f, 96f, 0f).top
+        assertTrue(player.start())
+        assertFalse(player.start())
+        player.move(-320f)
+        assertEquals(976f, player.top, .01f)
+        player.move(-480f)
+        assertEquals(496f, player.top, .01f)
+        player.move(480f)
+        assertEquals(976f, player.top, .01f)
+        assertTrue(requests.isEmpty())
+        player.move(500f)
+        player.end(null)
+        assertEquals(0f, player.progress, 0f)
+        assertFalse(player.moving)
+        assertTrue(requests.isEmpty())
     }
 
-    @Test fun miniKeepsSharedContentButDoesNotDrawSecondGlassRim() {
+    @Test fun reversingMidPullRestoresSelectionBarAndItsRaisedMiniAnchor() = runBlocking {
+        val player = PlayerExpansion(false, true, 1f, this) { error("Unexpected page change") }
+        val lift = miniSelectionLift(selecting = true, miniAvailable = true, navigationInset = true).value
+        val origin = playerCapsule(400f, 800f, 1f, 24f, lift, 0f)
+        player.travelPx = origin.top
+        assertTrue(player.start())
+        player.move(-240f)
+        assertEquals(0f, miniContentAlpha(player.progress), 0f)
+        val held = playerArtworkFrame(Rect(22f, 658f, 60f, 696f), Rect(40f, 160f, 360f, 480f), player.progress)
+        player.move(60f)
+        player.move(-60f)
+        val revisited = playerArtworkFrame(Rect(22f, 658f, 60f, 696f), Rect(40f, 160f, 360f, 480f), player.progress)
+        assertEquals(held.top, revisited.top, .001f)
+        assertEquals(held.width, revisited.width, .001f)
+        player.move(240f)
+        player.end(0f)
+        assertEquals(origin.top, player.top, .001f)
+        assertEquals(1f, miniContentAlpha(player.progress), 0f)
+    }
+
+    @Test fun metadataTracksTheArtworkEdgesInBothDirections() = runBlocking {
+        val player = PlayerExpansion(false, true, 1f, this) {}
+        player.miniArtwork = Rect(22f, 658f, 60f, 696f)
+        player.fullArtwork = Rect(103f, 160f, 297f, 354f)
+        player.travelPx = 648f
+        assertTrue(player.start())
+        for (step in 1..100) {
+            player.move(-6.48f)
+            val frame = player.artworkFrame
+            if (miniContentAlpha(player.progress) > 0f) {
+                assertTrue(70f + player.miniTextOffset > frame.right)
+            }
+            if (fullContentAlpha(player.progress) > 0f) {
+                assertTrue(145f + player.headerOffset < frame.top)
+            }
+        }
+        player.end(0f)
+        assertEquals(1f, player.progress, .001f)
+    }
+
+    @Test fun halfOpenCardHidesNavigationAndClippedToolbarIcons() = runBlocking {
+        val player = PlayerExpansion(false, true, 1.75f, this) {}
+        player.miniArtwork = Rect(39f, 1351f, 106f, 1418f)
+        player.fullArtwork = Rect(80f, 357f, 640f, 917f)
+        player.travelPx = 1334f
+        assertTrue(player.start())
+        player.move(-478f)
+        assertEquals(0f, miniContentAlpha(player.progress), 0f)
+        player.move(-344f)
+        assertTrue(fullContentAlpha(player.progress) > 0f)
+        assertEquals(0f, player.toolbarAlpha, 0f)
+        player.move(-512f)
+        player.end(0f)
+        assertEquals(1f, player.toolbarAlpha, .001f)
+    }
+
+    @Test fun slowReleaseUsesDistanceFlickUsesDirectionAndCancellationKeepsOrigin() {
+        assertFalse(playerReleaseTarget(.48f, -80f, false))
+        assertTrue(playerReleaseTarget(.51f, 120f, true))
+        assertTrue(playerReleaseTarget(.12f, -910f, false))
+        assertFalse(playerReleaseTarget(.80f, 1000f, true))
+        assertFalse(playerReleaseTarget(.87f, null, false))
+        assertTrue(playerReleaseTarget(.13f, null, true))
+    }
+
+    @Test fun disabledMotionStillCommitsOnReleaseWithoutAnimating() = runBlocking {
+        val requests = mutableListOf<Boolean>()
+        val player = PlayerExpansion(false, false, 2f, this) { requests.add(it) }
+        player.travelPx = 1200f
+        assertTrue(player.start())
+        player.move(-840f)
+        assertEquals(0f, player.progress, 0f)
+        player.end(0f)
+        assertEquals(1f, player.progress, 0f)
+        assertTrue(player.start())
+        player.move(100f)
+        player.end(1600f)
+        assertEquals(listOf(true, false), requests)
+        assertEquals(0f, player.progress, 0f)
+        assertFalse(player.moving)
+    }
+
+    @Test fun singleCoverGrowsEarlyWhileMetadataAndControlsNeverOverlap() {
+        val mini = Rect(22f, 658f, 60f, 696f)
+        val full = Rect(40f, 160f, 360f, 480f)
+        assertEquals(mini, playerArtworkFrame(mini, full, 0f))
+        assertEquals(full, playerArtworkFrame(mini, full, 1f))
+        assertEquals(249.5f, playerArtworkFrame(mini, full, .5f).width, .01f)
+        var previousSide = mini.width
+        for (i in 0..100) {
+            val p = i / 100f
+            val cover = playerArtworkFrame(mini, full, p)
+            val card = playerCapsule(400f, 800f, 1f, 24f, 48f, p)
+            assertTrue(cover.width >= previousSide)
+            assertEquals(cover.width, cover.height, .001f)
+            assertTrue(cover.left >= card.left && cover.right <= card.right)
+            assertTrue(cover.top >= card.top && cover.bottom <= card.bottom)
+            assertEquals(0f, miniContentAlpha(p) * fullContentAlpha(p), 0f)
+            previousSide = cover.width
+        }
+    }
+
+    @Test fun singleMovingOutlineReplacesMiniGlassUntilTheDragSettles() {
         val transition = listOf(
             java.io.File("src/main/java/com/webdav/album/GreenMusicPlayerTransition.kt"),
             java.io.File("app/src/main/java/com/webdav/album/GreenMusicPlayerTransition.kt"),
@@ -36,9 +141,9 @@ class MusicPlayerTransitionTest {
         ).first { it.isFile }.readText()
             .substringAfter("internal fun GreenMusicMiniPlayer(")
             .substringBefore("/** Glyph boxes")
-        assertTrue(transition.contains("renderGlassBackground = !fullTarget"))
-        assertTrue(transition.contains("rememberSharedContentState(key = \"music-cover\")"))
-        assertTrue(transition.contains("rememberSharedContentState(key = \"music-title\")"))
+        assertTrue(transition.contains("renderGlassBackground = !moving"))
+        assertTrue(transition.contains("if (!moving) drawContent()"))
+        assertTrue(transition.contains("player.miniArtwork = Rect("))
         assertTrue(mini.contains("val glassDecoration = if (renderGlassBackground)"))
         assertTrue(mini.contains("Modifier.miniPlayerGlassBackground(glassTokens)"))
         assertTrue(mini.contains("}.then(glassDecoration)"))
@@ -58,13 +163,17 @@ class MusicPlayerTransitionTest {
         assertTrue(frame.bottom < 800f)
     }
 
-    @Test fun glassEmergesContinuouslyBeforeCapsuleFinishesShrinking() {
-        assertEquals(0f, capsuleGlassStrength(1f), .0001f)
-        assertEquals(.25f, capsuleGlassStrength(.75f), .0001f)
-        assertEquals(.5f, capsuleGlassStrength(.5f), .0001f)
-        assertEquals(1f, capsuleGlassStrength(0f), .0001f)
-        assertEquals(1f, capsuleGlassStrength(-2f), .0001f)
-        assertEquals(0f, capsuleGlassStrength(2f), .0001f)
+    @Test fun referenceMotionExposesTheCoverBeforeTheFullControls() {
+        assertEquals(1f, miniContentAlpha(0f), 0f)
+        assertEquals(0f, playerTintAlpha(0f), 0f)
+        assertTrue(miniContentAlpha(.09f) in .45f..0.55f)
+        assertEquals(1f, playerTintAlpha(.25f), 0f)
+        assertEquals(0f, miniContentAlpha(.25f), 0f)
+        assertEquals(0f, fullContentAlpha(.5f), 0f)
+        assertTrue(fullContentAlpha(.68f) in .4f..0.6f)
+        assertEquals(1f, fullContentAlpha(.88f), 0f)
+        assertEquals(24f, playerCapsule(400f, 800f, 1f, 24f, 0f, .75f).radius, .01f)
+        assertEquals(0f, playerCapsule(400f, 800f, 1f, 24f, 0f, 1f).radius, .01f)
     }
 
     @Test fun fullscreenCapsuleUsesOnlyCheapDrawPhaseWorkNotResizedGpuLens() {
@@ -72,13 +181,11 @@ class MusicPlayerTransitionTest {
             java.io.File("src/main/java/com/webdav/album/GreenMusicPlayerTransition.kt"),
             java.io.File("app/src/main/java/com/webdav/album/GreenMusicPlayerTransition.kt"),
         ).first { it.isFile }.readText()
-        assertTrue(source.contains("label = \"player-capsule-horizontal-fill\""))
-        assertTrue(source.contains("label = \"player-capsule-visible-corner-unfold\""))
-        assertTrue(source.contains("corners = fillCorners"))
+        assertTrue(source.contains("val p = player.progress"))
         assertTrue(source.contains(".drawWithContent {"))
         assertTrue(source.contains("clipPath(outline)"))
         assertTrue(source.contains("lerp("))
-        assertTrue(source.contains("renderGlassBackground = !fullTarget"))
+        assertTrue(source.contains("renderGlassBackground = !moving"))
         assertFalse("Never rebuild a variable-size GPU lens on the UI thread",
             source.contains("reviewMorphingPlayerBackdrop("))
         assertFalse(source.contains("lensBounds"))
@@ -151,12 +258,10 @@ class MusicPlayerTransitionTest {
             java.io.File("src/main/java/com/webdav/album/GreenMusicPlayerTransition.kt"),
             java.io.File("app/src/main/java/com/webdav/album/GreenMusicPlayerTransition.kt"),
         ).first { it.isFile }.readText()
-        assertTrue(src.contains("player-capsule-fast-top-edge"))
-        assertTrue(src.contains("player-capsule-short-bottom-edge"))
         assertTrue(src.contains("clipPath(outline)"))
-        assertTrue(src.contains("capsuleFillGeometry("))
-        val full = src.substringAfter("val enterFull =")
-            .substringBefore("val reopen by")
+        assertTrue(src.contains("val frame = playerCapsule("))
+        val full = src.substringAfter("if (fullTarget || moving)")
+            .substringBefore("AnimatedVisibility(")
         assertFalse(full.contains("slideInVertically("))
         assertFalse(full.contains("slideOutVertically("))
     }

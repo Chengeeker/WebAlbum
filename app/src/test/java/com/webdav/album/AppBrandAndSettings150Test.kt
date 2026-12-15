@@ -59,6 +59,6 @@ class AppBrandAndSettings150Test {
             it.isFile && it.readText().contains("applicationId = \"com.webdav.album\"")
         }
         val build = path.readText()
-        assertTrue(build.contains("versionCode = 56; versionName = \"1.5.18\""))
+        assertTrue(build.contains("versionCode = 57; versionName = \"1.5.19\""))
     }
 }
