@@ -23,6 +23,21 @@ data class MusicTrack(
     val scopeId: String get() = "$url|$version"
 }
 
+/** Always resolve the live item, including duplicate tracks at different indices. */
+internal fun MusicPlaybackState.queuePosition(rendered: List<MusicTrack>): Int? {
+    val id = current?.scopeId ?: return null
+    return index.takeIf { rendered.getOrNull(it)?.scopeId == id }
+}
+
+internal data class MusicLocation(val path: List<String>, val scopeId: String) {
+    fun gridIndex(folderCount: Int, mediaCount: Int, songs: List<MusicTrack>): Int? {
+        val songIndex = songs.indexOfFirst { it.scopeId == scopeId }
+        if (songIndex < 0 || folderCount < 0 || mediaCount < 0) return null
+        val separator = if (folderCount > 0 && mediaCount > 0) 1 else 0
+        return folderCount + separator + mediaCount + 1 /* music heading */ + songIndex
+    }
+}
+
 /**
  * Only displayed AFTER the lightweight tag probe has completed. If the file
  * contains no supported embedded tags, prefer a plausible "artist - title"

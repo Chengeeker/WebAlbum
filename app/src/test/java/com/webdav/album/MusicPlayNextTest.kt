@@ -123,6 +123,21 @@ class MusicPlayNextTest {
         assertEquals(0, queue.edits)
     }
 
+    @Test fun locateHandlesNestedAndRootSongsAndRejectsOtherConnections() {
+        val conn = Connection("https://example.test/dav/", "a", "a")
+        fun path(value: String, scope: String? = conn.videoScope) =
+            musicFolderPath(conn, scope, conn, other.copy(url = value))
+        assertEquals(emptyList<String>(), path(conn.url + "track.mp3"))
+        val folder = conn.url + "a/%E9%9F%B3%20%E4%B9%90/"
+        assertEquals(listOf(conn.url + "a/", folder), path(folder + "track.mp3"))
+        assertNull(path(conn.url))
+        assertNull(path(other.url, null))
+        assertNull(path(other.url, conn.copy(user = "b").videoScope))
+        assertNull(path(conn.url + "a%2Fb/song.flac"))
+        assertNull(path(conn.url + "a/song.flac?token=private"))
+        assertNull(path("https://example.test/outside/song.flac"))
+    }
+
     @Test fun queueStaysBoundToTheActiveAccountAndRoot() {
         val conn = Connection("https://example.test/dav/", "a", "a")
         val switched = conn.copy(user = "b")

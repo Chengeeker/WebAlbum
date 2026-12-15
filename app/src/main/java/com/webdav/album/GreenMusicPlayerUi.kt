@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.scrollBy
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -277,6 +279,7 @@ internal fun GreenMusicMiniPlayer(
                     ) + fadeOut(tween(140)),
                 ) {
                     InlineMiniMusicQueue(
+                        music = music,
                         songs = state.songs,
                         selectedIndex = state.index,
                         tokens = glassTokens,
@@ -1034,6 +1037,35 @@ internal fun GreenMusicPlayerScreen(music: WebAlbumMusicPlayback, prefs: AlbumPr
     }
 }
 
+/** Both queue surfaces resolve only composed rows. A new item must never
+ * inherit an earlier row's image while the WebDAV probe is in flight. */
+@Composable
+internal fun rememberQueueSong(music: WebAlbumMusicPlayback, song: MusicTrack): MusicTrack {
+    var displayed by remember(music, song) { mutableStateOf(song) }
+    LaunchedEffect(music, song) {
+        displayed = music.queueSong(song)
+    }
+    return displayed
+}
+
+@Composable
+internal fun MusicQueueLocateButton(
+    music: WebAlbumMusicPlayback,
+    songs: List<MusicTrack>,
+    list: LazyListState,
+    tint: Color = LocalContentColor.current,
+) {
+    IconButton(
+        modifier = Modifier.size(48.dp),
+        onClick = hapticClick {
+            // Use the live index, not a captured value from when the sheet opened.
+            music.state.value.queuePosition(songs)?.let { list.requestScrollToItem(it) }
+        },
+    ) {
+        Icon(Icons.Outlined.MyLocation, "定位到当前歌曲", tint = tint)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GreenMusicQueueSheet(music: WebAlbumMusicPlayback, onDismiss: () -> Unit) {
@@ -1042,6 +1074,7 @@ internal fun GreenMusicQueueSheet(music: WebAlbumMusicPlayback, onDismiss: () ->
     val list = rememberLazyListState(state.index.coerceAtLeast(0))
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
@@ -1049,7 +1082,9 @@ internal fun GreenMusicQueueSheet(music: WebAlbumMusicPlayback, onDismiss: () ->
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("播放队列 · " + state.songs.size + " 首",
-                Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (state.current != null) MusicQueueLocateButton(music, state.songs, list)
             IconButton(onClick = hapticClick(onDismiss)) {
                 Icon(Icons.Rounded.Close, "关闭队列")
             }
@@ -1060,7 +1095,8 @@ internal fun GreenMusicQueueSheet(music: WebAlbumMusicPlayback, onDismiss: () ->
         } else LazyColumn(
             Modifier.fillMaxWidth().heightIn(max = 520.dp).navigationBarsPadding(), state = list
         ) {
-            itemsIndexed(state.songs, key = { i, song -> song.scopeId + "#" + i }) { index, song ->
+            itemsIndexed(state.songs, key = { i, song -> song.scopeId + "#" + i }) { index, raw ->
+                val song = rememberQueueSong(music, raw)
                 ListItem(
                     headlineContent = {
                         Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1075,7 +1111,8 @@ internal fun GreenMusicQueueSheet(music: WebAlbumMusicPlayback, onDismiss: () ->
                             Icon(Icons.Rounded.GraphicEq, "正在播放",
                                 tint = MaterialTheme.colorScheme.primary)
                     },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    colors = ListItemDefaults.colors(containerColor = if (index == state.index)
+                        MaterialTheme.colorScheme.primary.copy(alpha = .09f) else Color.Transparent),
                     modifier = Modifier.clickable(onClick = hapticClick {
                         onDismiss()
                         scope.launch { music.select(index) }

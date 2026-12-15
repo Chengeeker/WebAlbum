@@ -239,9 +239,10 @@ class BilingualKaraokeAndMiniGlassTest {
     }
 
     @Test fun inlineQueueStaysWithinHalfScreenIncludingMiniBar() {
-        assertEquals(90.dp, inlineMiniQueueHeight(0, 800.dp))
-        assertEquals(94.dp, inlineMiniQueueHeight(1, 800.dp))
-        assertEquals(146.dp, inlineMiniQueueHeight(2, 800.dp))
+        assertEquals(48.dp, miniQueueHeaderHeight)
+        assertEquals(96.dp, inlineMiniQueueHeight(0, 800.dp))
+        assertEquals(100.dp, inlineMiniQueueHeight(1, 800.dp))
+        assertEquals(152.dp, inlineMiniQueueHeight(2, 800.dp))
         assertEquals(330.dp, inlineMiniQueueHeight(99, 800.dp))
         for (screen in listOf(360.dp, 480.dp, 720.dp, 900.dp)) {
             for (songs in listOf(0, 1, 3, 12, 1000)) {

@@ -61,7 +61,7 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
     private val metadataSlots = Semaphore(2)
     // Concurrent list rows and player callbacks must await the SAME probe,
     // rather than treating a second caller as already loaded.
-    private val pendingTags = mutableMapOf<String, CompletableDeferred<Unit>>()
+    private val pendingTags = mutableMapOf<String, CompletableDeferred<Boolean>>()
     private var neighborJob: Job? = null
     private var lastNeighborSignature: String? = null
     private var insertingTrack: MusicTrack? = null
@@ -100,50 +100,70 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
         )
     }
 
-    /** Called only by visible list rows and the active track; bounded, deduplicated. */
-    suspend fun warmTags(track: MusicTrack, connection: Connection) {
-        if (app.connection != connection) return
+    internal fun currentSongLocation(connection: Connection): MusicLocation? {
+        val track = mutable.value.current ?: return null
+        val path = musicFolderPath(app.connection, connectionScope, connection, track) ?: return null
+        return MusicLocation(path, track.scopeId)
+    }
+
+    /** A queue row owns its enriched snapshot only while composed. Scrolling must
+     * not pin every cover in the playback list or rewrite the Media3 timeline. */
+    internal suspend fun queueSong(track: MusicTrack): MusicTrack {
+        val connection = app.connection ?: return track
+        if (track.artwork != null || !canQueueMusic(app.connection, connectionScope, connection, track))
+            return track
+        warmTags(track, connection, updateQueue = false)
+        if (app.connection != connection || connection.videoScope != connectionScope) return track
+        return enriched(track, connection)
+    }
+
+    /** A cancelled row releases its slot and lets one remaining consumer take over.
+     * Failed probes end this attempt and can be retried when a row is shown again. */
+    suspend fun warmTags(track: MusicTrack, connection: Connection, updateQueue: Boolean = true) {
         val key = tagKey(track, connection)
-        if (metadata.value.containsKey(key)) return
-        val (probe, started) = synchronized(pendingTags) {
-            val existing = pendingTags[key]
-            if (existing != null) existing to false else {
-                val created = CompletableDeferred<Unit>()
-                pendingTags[key] = created
-                created to true
-            }
-        }
-        if (!started) {
-            probe.await() // The display row must not reveal raw filenames too early.
-            return
-        }
-        try {
-            metadataSlots.withPermit {
-                if (app.connection != connection) return@withPermit
-                val tags = musicReader.read(track, connection)
-                if (app.connection != connection) return@withPermit
-                val previous = metadata.value
-                val updated = previous + (key to tags)
-                metadata.value = if (updated.size > 64) updated.entries.toList().takeLast(64)
-                    .associate { it.key to it.value } else updated
-                // Update the current card without replacing the active ExoPlayer MediaItem:
-                // replaceMediaItem() would reprepare the audio and interrupt playback.
-                val playing = mutable.value
-                if (playing.songs.any { it.scopeId == track.scopeId }) {
-                    mutable.value = playing.copy(songs = playing.songs.map {
-                        if (it.scopeId == track.scopeId) enriched(it, connection) else it
-                    })
+        while (app.connection == connection && !metadata.value.containsKey(key)) {
+            currentCoroutineContext().ensureActive()
+            val (probe, started) = synchronized(pendingTags) {
+                val existing = pendingTags[key]
+                if (existing != null) existing to false else {
+                    val created = CompletableDeferred<Boolean>()
+                    pendingTags[key] = created
+                    created to true
                 }
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            // Artwork/tag probes also run from visible list-row LaunchedEffects.
-            // Optional metadata failures must not become uncaught UI crashes.
-            android.util.Log.w("WebAlbumMusic", "Optional tag probe failed", error)
-        } finally {
-            probe.complete(Unit)
-            synchronized(pendingTags) { pendingTags.remove(key) }
+            if (!started) {
+                if (probe.await()) return
+                continue
+            }
+            var completed = true
+            try {
+                metadataSlots.withPermit {
+                    if (app.connection != connection) return@withPermit
+                    val tags = musicReader.read(track, connection)
+                    if (app.connection != connection) return@withPermit
+                    val updated = metadata.value + (key to tags)
+                    metadata.value = if (updated.size > 64) updated.entries.toList().takeLast(64)
+                        .associate { it.key to it.value } else updated
+                    if (!updateQueue) return@withPermit
+                    // Preserve the existing browser/player updates without replacing a MediaItem.
+                    val playing = mutable.value
+                    if (playing.songs.any { it.scopeId == track.scopeId }) {
+                        mutable.value = playing.copy(songs = playing.songs.map {
+                            if (it.scopeId == track.scopeId) enriched(it, connection) else it
+                        })
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                completed = false
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("WebAlbumMusic", "Optional tag probe failed", error)
+            } finally {
+                // Remove before resuming waiters, even for immediate dispatchers.
+                synchronized(pendingTags) { pendingTags.remove(key) }
+                probe.complete(completed)
+            }
+            return
         }
     }
 
@@ -470,7 +490,7 @@ class WebAlbumMusicPlayback(private val app: AlbumApplication) {
                 if (app.connection != conn || mutable.value.current?.scopeId != track.scopeId) return@launch
                 val updated = track.copy(title = tags.title.ifBlank { track.title },
                     artist = tags.artist.ifBlank { track.artist }, album = tags.album.ifBlank { track.album },
-                    artwork = tags.cover)
+                    artwork = tags.cover ?: track.artwork)
                 val index = mutable.value.index
                 mutable.value = mutable.value.copy(songs = mutable.value.songs.toMutableList().apply {
                     if (index in indices) set(index, updated)

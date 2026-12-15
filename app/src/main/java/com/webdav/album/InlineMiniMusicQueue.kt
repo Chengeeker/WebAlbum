@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chengeeker.lucent.review.hapticClick
 
-internal val miniQueueHeaderHeight = 42.dp
+internal val miniQueueHeaderHeight = 48.dp
 internal val miniQueueRowHeight = 52.dp
 
 /**
@@ -49,6 +49,7 @@ internal fun inlineMiniQueueHeight(songCount: Int, screenHeight: Dp): Dp {
  */
 @Composable
 internal fun InlineMiniMusicQueue(
+    music: WebAlbumMusicPlayback,
     songs: List<MusicTrack>,
     selectedIndex: Int,
     tokens: MiniPlayerGlassTokens,
@@ -63,13 +64,15 @@ internal fun InlineMiniMusicQueue(
                 .padding(start = 14.dp, end = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("播放队列", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                color = tokens.primary, maxLines = 1)
-            Spacer(Modifier.width(7.dp))
-            Text("${songs.size} 首", fontSize = 11.sp,
-                color = tokens.secondary, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = hapticClick(onClose), modifier = Modifier.size(38.dp)) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text("播放队列", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    color = tokens.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(7.dp))
+                Text("${songs.size} 首", fontSize = 11.sp,
+                    color = tokens.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (selectedIndex in songs.indices) MusicQueueLocateButton(music, songs, list, tokens.secondary)
+            IconButton(onClick = hapticClick(onClose), modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Rounded.Close, "收起播放队列",
                     Modifier.size(19.dp), tint = tokens.secondary)
             }
@@ -89,7 +92,8 @@ internal fun InlineMiniMusicQueue(
                 state = list,
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
             ) {
-                itemsIndexed(songs, key = { index, song -> song.scopeId + "#" + index }) { index, song ->
+                itemsIndexed(songs, key = { index, song -> song.scopeId + "#" + index }) { index, raw ->
+                    val song = rememberQueueSong(music, raw)
                     val playing = index == selectedIndex
                     Row(
                         Modifier.fillMaxWidth().height(miniQueueRowHeight)

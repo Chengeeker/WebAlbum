@@ -16,10 +16,17 @@ internal enum class PlayNextResult(val message: String) {
     FAILED("无法调整播放队列，请重试"),
 }
 
+/** The last segment represents the file. Only validated ancestors can be browsed. */
+internal fun musicFolderPath(
+    active: Connection?, queueScope: String?, connection: Connection, track: MusicTrack,
+): List<String>? {
+    if (active != connection || queueScope != connection.videoScope) return null
+    return folderChain(connection.root, track.url)?.takeIf { it.isNotEmpty() }?.dropLast(1)
+}
+
 internal fun canQueueMusic(
     active: Connection?, queueScope: String?, connection: Connection, track: MusicTrack,
-): Boolean = active == connection && queueScope == connection.videoScope &&
-    !folderChain(connection.root, track.url).isNullOrEmpty()
+): Boolean = musicFolderPath(active, queueScope, connection, track) != null
 
 /** Change one place in the live queue. Leave transport state and repeat/shuffle untouched. */
 internal fun Player.queueMusicNext(

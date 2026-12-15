@@ -61,6 +61,32 @@ class MusicUiContinuityTest {
         }
     }
 
+    @Test fun locateUsesTheLiveIndexForRepeatEntriesAndRejectsStaleQueues() {
+        val item = MusicTrack("https://example.test/dav/a.mp3", "v1", "a.mp3")
+        val other = item.copy(url = "https://example.test/dav/b.mp3")
+        val songs = listOf(item, other, item)
+        val state = MusicPlaybackState(songs = songs, index = 2)
+        assertEquals(2, state.queuePosition(songs))
+        assertEquals(1, state.copy(index = 1).queuePosition(songs))
+        assertEquals(2, state.queuePosition(songs.map { it.copy(title = "new tags") }))
+        assertNull(state.queuePosition(songs.take(2)))
+        assertNull(state.queuePosition(listOf(item, item, other)))
+        assertNull(state.copy(index = -1).queuePosition(songs))
+        assertNull(state.copy(index = songs.size).queuePosition(songs))
+    }
+
+    @Test fun locateUsesSortedGridAndExactSongVersion() {
+        val songs = List(120) { MusicTrack("https://example.test/dav/$it.mp3", "v1", "$it.mp3") }
+        val request = MusicLocation(emptyList(), songs.last().scopeId)
+        assertEquals(120, request.gridIndex(0, 0, songs))
+        assertEquals(1, request.gridIndex(0, 0, songs.reversed()))
+        assertEquals(4, request.gridIndex(3, 0, songs.reversed()))
+        assertEquals(81, request.gridIndex(0, 80, songs.reversed()))
+        assertEquals(85, request.gridIndex(3, 80, songs.reversed()))
+        assertNull(request.gridIndex(3, 80, listOf(songs.last().copy(version = "v2"))))
+        assertNull(request.gridIndex(3, 80, emptyList()))
+    }
+
     @Test fun galleryGridIndexAccountsForFolderRowsAndSeparator() {
         assertEquals(0, galleryGridItemIndex(0, 80, 0))
         assertEquals(79, galleryGridItemIndex(0, 80, 79))

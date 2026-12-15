@@ -318,8 +318,9 @@ class WebDavMusicMetadata(private val app: AlbumApplication) {
         if(!sameOrigin(connection.root,url)||app.connection!=connection)return@withContext EmbeddedMusicTags()
         app.client.newCall(Request.Builder().url(url).header("Range","bytes=0-" + (limit-1))
             .header("Accept-Encoding","identity").build()).execute().use{response->
-            if(response.code !in listOf(200,206))return@use EmbeddedMusicTags()
-            val input=response.body?.byteStream()?:return@use EmbeddedMusicTags()
+            // A failed request must not become a cached "no artwork" result.
+            if (response.code !in listOf(200, 206)) throw IOException("Audio metadata HTTP " + response.code)
+            val input = response.body?.byteStream() ?: throw IOException("No audio metadata response")
             input.use{
                 val out=ByteArrayOutputStream()
                 val buf=ByteArray(32768)

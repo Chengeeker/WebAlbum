@@ -1,6 +1,8 @@
 package com.webdav.album
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -74,6 +76,57 @@ class WebDavMusicMetadataTest {
             } finally {
                 app.connection = null
             }
+        }
+    }
+
+    @Test fun remainingQueueRowTakesOverWhenTheOriginalRowLeavesComposition() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(206).setBody("cancelled"))
+            server.enqueue(MockResponse().setResponseCode(206).setBody("replacement"))
+            server.start()
+            val app = RuntimeEnvironment.getApplication() as AlbumApplication
+            val conn = Connection(server.url("/dav/").toString(), "alice", "pw")
+            app.connection = conn
+            try {
+                val song = MusicTrack(server.url("/dav/last.mp3").toString(), "v1", "last.mp3")
+                val music = WebAlbumMusicPlayback(app)
+                // The first probe suspends on IO. Keep this event loop occupied
+                // until the queue has started awaiting it and the owner cancels.
+                val owner = async(start = CoroutineStart.UNDISPATCHED) { music.warmTags(song, conn) }
+                assertNotNull(server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS))
+                val row = async(start = CoroutineStart.UNDISPATCHED) {
+                    music.warmTags(song, conn, updateQueue = false)
+                    music.cachedTags(song, conn)
+                }
+                owner.cancelAndJoin()
+                assertNotNull(row.await())
+                assertEquals(2, server.requestCount)
+            } finally { app.connection = null }
+        }
+    }
+
+    @Test fun failedTagRequestDoesNotSuppressLaterQueueCoverOrRefetchCachedArt() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503))
+            val picture = byteArrayOf(-1, -40, -1, -32) + ByteArray(64) { it.toByte() }
+            val image = byteArrayOf(3) + "image/jpeg".toByteArray() + byteArrayOf(0, 3, 0) + picture
+            val frame = "APIC".toByteArray() + byteArrayOf(0, 0, 0, image.size.toByte(), 0, 0) + image
+            val id3 = "ID3".toByteArray() + byteArrayOf(3, 0, 0, 0, 0, 0, frame.size.toByte()) + frame
+            server.enqueue(MockResponse().setResponseCode(206).setBody(Buffer().write(id3)))
+            server.start()
+            val app = RuntimeEnvironment.getApplication() as AlbumApplication
+            val conn = Connection(server.url("/dav/").toString(), "alice", "pw")
+            app.connection = conn
+            try {
+                val song = MusicTrack(server.url("/dav/cover.mp3").toString(), "v1", "cover.mp3")
+                val music = WebAlbumMusicPlayback(app)
+                music.warmTags(song, conn, updateQueue = false)
+                assertNull(music.cachedTags(song, conn))
+                repeat(2) { music.warmTags(song, conn, updateQueue = false) }
+                assertArrayEquals(picture, music.cachedTags(song, conn)?.cover)
+                assertEquals(2, server.requestCount)
+                assertEquals("bytes=0-1048575", server.takeRequest().getHeader("Range"))
+            } finally { app.connection = null }
         }
     }
 

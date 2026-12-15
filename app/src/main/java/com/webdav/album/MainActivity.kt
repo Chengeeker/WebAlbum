@@ -371,6 +371,8 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
                         selectionBarAlpha = { miniContentAlpha(player.progress) },
                         onBack = { load(folders.dropLast(1)) }, onFolder = { load(folders + it.url) },
                         onSibling = { load(folders.dropLast(1) + it.url) },
+                        currentSongId = musicState.current?.scopeId,
+                        onMusicFolder = { load(it) },
                         onRefresh = { cancelPrefetch(); folderCache.clear(); load(folders, force = true) }, onSettings = { open("settings") },
                         onSelection = { item -> selecting = true; if (item.url in selected) selected.remove(item.url) else selected.add(item.url) },
                         onSelectMode = { selecting = !selecting; selected.clear() },
@@ -648,6 +650,8 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
     onSibling: (DavItem) -> Unit, onSelection: (DavItem) -> Unit, onSelectMode: () -> Unit, onSelectAll: () -> Unit, onAction: (Int) -> Unit,
     onColumnsChange: (Int) -> Unit, onSortChange: (AlbumSort) -> Unit, onRangeSelection: (Int, Int, Boolean) -> Unit,
     galleryCurrentIndex: Int?,
+    currentSongId: String?,
+    onMusicFolder: (List<String>) -> Unit,
     musicListFilename: Boolean,
     onPlayNext: ((MusicTrack) -> Unit)?,
     musicDismissed: Boolean,
@@ -657,6 +661,8 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
     onAudio: (List<MusicTrack>, Int) -> Unit) {
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val motion = LocalLucentStyle.current.motion
+    val context = LocalContext.current
+    var requestedSong by remember(config) { mutableStateOf<MusicLocation?>(null) }
     val visibleMusicTags by music.discoveredTags.collectAsState()
     val positions = remember(config) { LinkedHashMap<String, Pair<Int, Int>>() }
     FolderPanes(folders, snapshots, !loading && !selecting, miniVisible, onSibling) { paneWidth ->
@@ -692,6 +698,24 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
             onDispose {
                 positions[gridKey] = gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
                 if (positions.size > 24) positions.remove(positions.keys.first())
+            }
+        }
+        // Only the incoming pane may consume a request. Re-check the current song
+        // once WebDAV returns and use this folder's sorted grid, not the queue order.
+        LaunchedEffect(requestedSong, folders, loading, folderError, currentSongId) {
+            val request = requestedSong ?: return@LaunchedEffect
+            if (path != folders || loading) return@LaunchedEffect
+            requestedSong = null
+            if (folders != request.path || folderError != null || selecting) return@LaunchedEffect
+            if (music.currentSongLocation(config) != request) {
+                Toast.makeText(context, "当前歌曲已变化，请重新定位", Toast.LENGTH_SHORT).show()
+                return@LaunchedEffect
+            }
+            val target = request.gridIndex(folderItems.size, photos.size, audioQueue)
+            if (target == null) {
+                Toast.makeText(context, "歌曲已移除或版本已变化，请刷新目录", Toast.LENGTH_SHORT).show()
+            } else {
+                gridState.requestScrollToItem(target)
             }
         }
         suspend fun revealGalleryImage(index: Int, ensureAnchor: Boolean = false) {
@@ -767,6 +791,17 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                         LucentIcon(Icons.Outlined.SelectAll, "全选", onClick = onSelectAll)
                         LucentIcon(Icons.Outlined.Close, "取消选择", onClick = onSelectMode)
                     } else {
+                        if (currentSongId != null && !loading && path == folders) {
+                            LucentIcon(Icons.Outlined.MyLocation, "定位到当前歌曲") {
+                                val target = music.currentSongLocation(config)
+                                if (target == null) {
+                                    Toast.makeText(context, "连接或歌曲已变化，请重新点播", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    requestedSong = target
+                                    if (target.path != folders || folderError != null) onMusicFolder(target.path)
+                                }
+                            }
+                        }
                         if (musicDismissed) {
                             LucentIcon(Icons.Outlined.LibraryMusic, "重新打开音乐播放器", onClick = onRestoreMusic)
                         }
@@ -963,7 +998,12 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                         span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { index ->
                         val item = audioEntries[index]
                         val musicTrack = audioQueue[index]
-                        val mediaTags = visibleMusicTags[config.videoScope + "|" + musicTrack.scopeId]
+                        val isCurrent = currentSongId == musicTrack.scopeId && !selecting
+                        // Scrolling a long queue can evict tags from the shared cache.
+                        // Keep the displayed card stable until it leaves composition.
+                        val cachedTags = visibleMusicTags[config.videoScope + "|" + musicTrack.scopeId]
+                        var rowTags by remember(config.videoScope, musicTrack.scopeId) { mutableStateOf(cachedTags) }
+                        val mediaTags = cachedTags ?: rowTags
                         var tagProbeFinished by remember(config.videoScope, musicTrack.scopeId) {
                             mutableStateOf(false)
                         }
@@ -972,6 +1012,7 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                                 // Keep this card in its fixed-size placeholder state
                                 // until its own or a coalesced metadata probe completes.
                                 music.warmTags(musicTrack, config)
+                                rowTags = music.cachedTags(musicTrack, config)
                             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                 throw cancelled
                             } catch (_: Exception) {
@@ -1002,6 +1043,9 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                         BrowseMusicCard(musicBackdrop) {
                             Row(
                                 Modifier.fillMaxWidth()
+                                    .then(if (isCurrent) Modifier.background(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = .09f),
+                                    ).semantics { this.selected = true } else Modifier)
                                     .combinedClickable(
                                         onClick = {
                                             if (!loading && path == folders) {
@@ -1042,6 +1086,10 @@ private fun BrowsePage(config: Connection, folders: List<String>, snapshots: Map
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(MaterialTheme.colorScheme.surfaceVariant))
                                     }
+                                }
+                                if (isCurrent) {
+                                    Icon(Icons.Outlined.GraphicEq, "当前歌曲", Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.primary)
                                 }
                                 if (selecting) {
                                     Icon(if (item.url in selected) Icons.Outlined.CheckCircle
