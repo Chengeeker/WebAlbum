@@ -74,7 +74,7 @@ fun SettingsHome(prefs: AlbumPreferences, connection: Connection?, lock: AppLock
 
 @Composable
 internal fun AppSupportSection(onAbout: () -> Unit) {
-    val appInfo = dev.chengeeker.appinfo.rememberAppInfo()
+    val appInfo = dev.chengeeker.appinfo.rememberAppInfo(dev.chengeeker.lucent.review.reviewPulse())
     LucentSection("关于与支持") {
         LucentRow("检查更新", icon = Icons.Outlined.SystemUpdate, onClick = appInfo.check)
         LucentRow("开放源代码许可", icon = Icons.Outlined.Description, onClick = appInfo.licenses)
