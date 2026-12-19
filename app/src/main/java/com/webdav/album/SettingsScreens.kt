@@ -49,6 +49,7 @@ private fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Compos
 @Composable
 fun SettingsHome(prefs: AlbumPreferences, connection: Connection?, lock: AppLock, onBack: () -> Unit, open: (String) -> Unit) {
     val revision = lock.revision
+    val appInfo = dev.chengeeker.appinfo.rememberAppInfo()
     SettingsScaffold("设置", onBack) {
         // Personalisation and music belong to one concise action group.
         LucentSection("偏好与功能") {
@@ -68,7 +69,12 @@ fun SettingsHome(prefs: AlbumPreferences, connection: Connection?, lock: AppLock
             LucentRow("应用锁", if (remember(revision) { lock.enabled }) "已开启" else "未开启", Icons.Outlined.Lock, onClick = { open("lock") })
             LucentToggle("截图保护", prefs.privacy, prefs::updatePrivacy, "禁止截图及最近任务预览")
         }
-        LucentSection("关于与支持") { LucentRow("关于 WebAlbum", icon = Icons.Outlined.Info, onClick = { open("about") }) }
+        LucentSection("关于与支持") {
+            LucentRow("检查更新", icon = Icons.Outlined.SystemUpdate, onClick = appInfo.check)
+            LucentRow("关于应用", icon = Icons.Outlined.Info, onClick = { open("about") })
+            LucentRow("开放源代码许可", icon = Icons.Outlined.Description, onClick = appInfo.licenses)
+            LucentRow("隐私政策", icon = Icons.Outlined.PrivacyTip, onClick = appInfo.privacy)
+        }
     }
 }
 

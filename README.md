@@ -79,7 +79,7 @@ WebAlbum 的定位是一款轻量的 **WebDAV 媒体浏览与播放应用**，�
 
 | 项目 | 要求 |
 | --- | --- |
-| 当前版本 | **1.5.3**（Version Code 41） |
+| 当前版本 | **1.8.3**（Version Code 63） |
 | Android | **8.0（API 26）或以上** |
 | 架构 | **arm64-v8a** |
 | 应用包名 | `com.webdav.album` |
