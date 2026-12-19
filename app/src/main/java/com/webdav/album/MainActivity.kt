@@ -351,7 +351,7 @@ fun AlbumScreen(app: AlbumApplication, prefs: AlbumPreferences, lock: AppLock, a
             when (route.name) {
                 "root" -> {
                     val config = connection
-                    if (config == null) ConnectionPage(null, loading, null) { next ->
+                    if (config == null) ConnectionPage(null, loading, null, onAbout = { open("about") }) { next ->
                         scope.launch {
                             loading = true
                             cancelPrefetch(); folderCache.clear()
@@ -1165,7 +1165,13 @@ private fun FolderCard(folder: DavItem, columns: Int, enabled: Boolean, highligh
 }
 
 @Composable
-private fun ConnectionPage(initial: Connection?, loading: Boolean, onCancel: (() -> Unit)?, onConnect: (Connection) -> Unit) {
+private fun ConnectionPage(
+    initial: Connection?,
+    loading: Boolean,
+    onCancel: (() -> Unit)?,
+    onAbout: (() -> Unit)? = null,
+    onConnect: (Connection) -> Unit,
+) {
     var url by remember(initial) { mutableStateOf(initial?.url.orEmpty()) }
     var user by remember(initial) { mutableStateOf(initial?.user.orEmpty()) }
     var password by remember(initial) { mutableStateOf(initial?.password.orEmpty()) }
@@ -1187,6 +1193,7 @@ private fun ConnectionPage(initial: Connection?, loading: Boolean, onCancel: (()
                     }, modifier = Modifier.fillMaxWidth(), enabled = !loading)
                 }
             }
+            if (onAbout != null) AppSupportSection(onAbout)
         }
     }
 }

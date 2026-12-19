@@ -54,6 +54,14 @@ class AppBrandAndSettings150Test {
         assertTrue(primitive.contains("Spacer(Modifier.height(8.dp))"))
     }
 
+    @Test fun offlineFirstRunSharesSettingsSupportActions() {
+        val main = appFile("src/main/java/com/webdav/album/MainActivity.kt").readText()
+        val screen = appFile("src/main/java/com/webdav/album/SettingsScreens.kt").readText()
+        assertTrue(main.contains("ConnectionPage(null, loading, null, onAbout = { open(\"about\") })"))
+        assertTrue(main.contains("if (onAbout != null) AppSupportSection(onAbout)"))
+        assertTrue(screen.contains("AppSupportSection { open(\"about\") }"))
+    }
+
     @Test fun releaseVersionMatchesCurrentSource() {
         val path = listOf(File("build.gradle.kts"), File("app/build.gradle.kts")).first {
             it.isFile && it.readText().contains("applicationId = \"com.webdav.album\"")
