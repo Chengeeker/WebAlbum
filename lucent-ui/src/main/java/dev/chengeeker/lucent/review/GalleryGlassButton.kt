@@ -123,8 +123,9 @@ fun GalleryGlassButton(icon: ImageVector, label: String, enabled: Boolean = true
 
 
 /** Keep the original-file action visually consistent with the gallery's two top controls. */
-internal fun galleryOriginalPillBottomMargin(hasStrip: Boolean, stripBottom: androidx.compose.ui.unit.Dp) =
-    if (hasStrip) stripBottom + 64.dp + 8.dp else 24.dp
+internal fun galleryOriginalPillBottomMargin(hasStrip: Boolean, stripBottom: androidx.compose.ui.unit.Dp,
+    stripHeight: androidx.compose.ui.unit.Dp = 64.dp) =
+    if (hasStrip) stripBottom + stripHeight + 8.dp else 24.dp
 
 @Composable
 internal fun GalleryOriginalPill(state: GalleryHiResState?, hdr: Boolean, interactive: Boolean) {

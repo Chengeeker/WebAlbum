@@ -433,6 +433,7 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
             val layoutItem = media[committedPage]
             val videoThumbnail = layoutItem.video.isNotBlank()
             val layoutHdr = layoutItem.hdr || GalleryHdrRegistry.observeHdr(layoutItem.url)
+            val stripSize = currentFilmstripSize(viewport)
             val stripVisible = media.size > 1 && !(landscape && videoThumbnail)
             val stripBottom = if (videoThumbnail && videoControlsHeight > 0)
                 with(density) { videoControlsHeight.toDp() } + 8.dp else 32.dp
@@ -460,15 +461,15 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
                 GalleryGlassButton(Icons.Rounded.Download, "下载", enabled = !saving, busy = saving) { save(item) }
             }
             if (chrome && layoutHdr && !videoThumbnail) HdrBadge(Modifier.align(Alignment.BottomEnd).windowInsetsPadding(bottomInsets)
-                .padding(end = 16.dp, bottom = if (media.size > 1) 110.dp else 24.dp))
+                .padding(end = 16.dp, bottom = if (media.size > 1) 46.dp + stripSize.height else 24.dp))
             if (motionError && chrome) Text("动态照片播放失败", Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .7f), RoundedCornerShape(12.dp)).padding(12.dp), color = Color.White)
             // The original-file action follows the same glass preference as the top buttons.
-            // Center it just above the 64dp filmstrip (or above the bottom inset when alone).
+            // Follow the scaled filmstrip or the bottom inset when shown alone.
             if (chrome && !videoThumbnail) {
                 Box(
                     Modifier.align(Alignment.BottomCenter)
                         .windowInsetsPadding(bottomInsets)
-                        .padding(bottom = galleryOriginalPillBottomMargin(stripVisible, stripBottom)),
+                        .padding(bottom = galleryOriginalPillBottomMargin(stripVisible, stripBottom, stripSize.height)),
                     contentAlignment = Alignment.Center,
                 ) {
                     GalleryOriginalPill(layoutOriginalState, layoutHdr, interactive = pageReady)
@@ -476,7 +477,8 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
             }
             if (chrome && stripVisible) GalleryThumbnails(media, pager, thumbnails, mainDrag, thumbnailDrag,
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(bottomInsets)
-                    .padding(start = 12.dp, end = 12.dp, bottom = stripBottom),
+                    .padding(bottom = stripBottom),
+                stripSize = stripSize,
                 onThumbnailReady = { index, bitmap ->
                     if (!bitmap.isRecycled) {
                         filmstripBitmaps[index] = bitmap
@@ -517,6 +519,7 @@ internal fun galleryThumbnailOffsetToRequest(
 @Composable
 internal fun GalleryThumbnails(media: List<GalleryMedia>, pager: androidx.compose.foundation.pager.PagerState,
     thumbnails: LazyListState, mainDrag: State<Boolean>, thumbnailDrag: State<Boolean>, modifier: Modifier,
+    stripSize: GalleryFilmstripSize = currentFilmstripSize(),
     onThumbnailReady: (Int, Bitmap) -> Unit = { _, _ -> }) {
     val dragged by thumbnailDrag
     val mainDragged by mainDrag
@@ -527,13 +530,10 @@ internal fun GalleryThumbnails(media: List<GalleryMedia>, pager: androidx.compos
         if (dragged) { scrollOwner = 2; pager.stopScroll() }
         else if (mainDragged) { scrollOwner = 1; thumbnails.stopScroll() }
     }
-    BoxWithConstraints(modifier) {
-        val cell = maxWidth * .16f
-        val density = LocalDensity.current
-        val cellPixels = with(density) { cell.toPx() }
+    GalleryFilmstrip(modifier, stripSize) { cell, cellPixels, padding, stripScale ->
         val decay = rememberSplineBasedDecay<Float>()
         var dragDirection by remember { mutableFloatStateOf(0f) }
-        LaunchedEffect(dragged) {
+        LaunchedEffect(dragged, cellPixels) {
             if (dragged) {
                 dragDirection = 0f
                 var previous: Float? = null
@@ -601,30 +601,30 @@ internal fun GalleryThumbnails(media: List<GalleryMedia>, pager: androidx.compos
             }
         }
         LazyRow(state = thumbnails, flingBehavior = fling, overscrollEffect = null,
-            contentPadding = PaddingValues(horizontal = (maxWidth - cell) / 2),
-            modifier = Modifier.height(64.dp)) {
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize()) {
             items(media.size) { index ->
                 val item = media[index]
                 val selected = pager.currentPage == index
-                val outline = RoundedCornerShape(8.dp)
-                Box(Modifier.width(cell).fillMaxHeight().padding(horizontal = 3.dp, vertical = 2.dp)
-                    .then(if (selected) Modifier.border(2.dp, Color.White, outline) else Modifier)
+                val outline = RoundedCornerShape(8.dp * stripScale)
+                Box(Modifier.width(cell).fillMaxHeight().padding(horizontal = 3.dp * stripScale, vertical = 2.dp * stripScale)
+                    .then(if (selected) Modifier.border(2.dp * stripScale, Color.White, outline) else Modifier)
                     .semantics { this.selected = selected }
                     .reviewClickable { scrollOwner = 1; scope.launch { pager.scrollToPage(index) } }) {
-                    Box(Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(6.dp))) {
+                    Box(Modifier.fillMaxSize().padding(2.dp * stripScale).clip(RoundedCornerShape(6.dp * stripScale))) {
                         val image = Modifier.fillMaxSize()
                         GalleryMediaImage(item.copy(url = item.preview.ifBlank { item.url }),
                             if (item.video.isNotBlank()) "第 ${index + 1} 个视频封面" else "第 ${index + 1} 张图片", image, onBitmap = { bitmap -> onThumbnailReady(index, bitmap) })
                         if (item.video.isNotBlank()) Icon(Icons.Rounded.PlayCircle, null,
-                            Modifier.align(Alignment.Center).size(20.dp), tint = Color.White)
+                            Modifier.align(Alignment.Center).size(20.dp * stripScale), tint = Color.White)
                         if (item.duration.isNotBlank()) Text(item.duration,
-                            Modifier.align(Alignment.BottomEnd).padding(2.dp)
-                                .background(Color.Black.copy(alpha = .7f), RoundedCornerShape(3.dp))
-                                .padding(horizontal = 3.dp, vertical = 1.dp),
+                            Modifier.align(Alignment.BottomEnd).padding(2.dp * stripScale)
+                                .background(Color.Black.copy(alpha = .7f), RoundedCornerShape(3.dp * stripScale))
+                                .padding(horizontal = 3.dp * stripScale, vertical = 1.dp * stripScale),
                             color = Color.White, fontSize = 8.sp)
                         if (!selected) Box(Modifier.matchParentSize().background(Color.White.copy(alpha = .5f)))
                         if (item.hdr || GalleryHdrRegistry.observeHdr(item.url)) HdrBadge(
-                            Modifier.align(if (item.video.isNotBlank()) Alignment.TopEnd else Alignment.BottomEnd).padding(3.dp),
+                            Modifier.align(if (item.video.isNotBlank()) Alignment.TopEnd else Alignment.BottomEnd).padding(3.dp * stripScale),
                             description = if (item.video.isNotBlank()) "第 ${index + 1} 个 HDR 视频" else "第 ${index + 1} 张 HDR 图片", compact = true)
                     }
                 }
