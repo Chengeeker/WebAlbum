@@ -78,7 +78,7 @@ Download a signed APK from [GitHub Releases](https://github.com/Chengeeker/WebAl
 
 | Item | Requirement |
 | --- | --- |
-| Current version | **1.8.5** (version code 65) |
+| Current version | **1.8.6** (version code 66) |
 | Android | **8.0 / API 26 or later** |
 | CPU architecture | **arm64-v8a** |
 | Application ID | `com.webdav.album` |
