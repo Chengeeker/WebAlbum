@@ -59,6 +59,10 @@ class AppBrandAndSettings150Test {
             it.isFile && it.readText().contains("applicationId = \"com.webdav.album\"")
         }
         val build = path.readText()
-        assertTrue(build.contains("versionCode = 62; versionName = \"1.8.2\""))
+        assertTrue(build.contains("versionCode = ${BuildConfig.VERSION_CODE}; versionName = \"${BuildConfig.VERSION_NAME}\""))
+        val screen = appFile("src/main/java/com/webdav/album/SettingsScreens.kt").readText()
+        val entries = listOf("检查更新", "关于应用", "开放源代码许可", "隐私政策")
+        val positions = entries.map { screen.indexOf("\"$it\"") }
+        assertTrue(positions.first() >= 0 && positions.zipWithNext().all { (a, b) -> a < b })
     }
 }
