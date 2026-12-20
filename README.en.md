@@ -74,7 +74,7 @@ The app uses **Material Design 3** and UI components from my [**LucentUI**](http
 
 Download a signed APK from [GitHub Releases](https://github.com/Chengeeker/WebAlbum/releases).
 
-**[Download WebAlbum v1.5.3 (arm64-v8a)](https://github.com/Chengeeker/WebAlbum/releases/download/v1.5.3/WebAlbum_v1.5.3_arm64-v8a.apk)**
+**[Download WebAlbum v1.8.6 (arm64-v8a)](https://github.com/Chengeeker/WebAlbum/releases/download/v1.8.6/WebAlbum_v1.8.6_arm64-v8a.apk)**
 
 | Item | Requirement |
 | --- | --- |
@@ -120,7 +120,7 @@ README.md             Chinese documentation (default)
 
 ## Current status
 
-Version 1.5.3 passes a signed Release build and 188 host-side unit tests (0 failures). Interruptible music transitions, background notifications, Bluetooth controls, and real WebDAV skip latency still require validation on physical devices. M4A-specific embedded lyrics support remains incomplete. Please share issues through [GitHub Issues](https://github.com/Chengeeker/WebAlbum/issues).
+The [v1.8.6 release](https://github.com/Chengeeker/WebAlbum/releases/tag/v1.8.6) includes the signed APK and its SHA-256 checksum. The earlier v1.5.3 build was signed and passed all 188 host-side unit tests. Interruptible music transitions, background notifications, Bluetooth controls, and real WebDAV skip latency still require validation on physical devices. M4A-specific embedded lyrics support remains incomplete. Please share issues through [GitHub Issues](https://github.com/Chengeeker/WebAlbum/issues).
 
 ## License and credits
 

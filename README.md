@@ -75,7 +75,7 @@ WebAlbum 的定位是一款轻量的 **WebDAV 媒体浏览与播放应用**，�
 
 从 [GitHub Releases](https://github.com/Chengeeker/WebAlbum/releases) 下载正式 APK：
 
-**[下载 WebAlbum v1.5.3（arm64-v8a）](https://github.com/Chengeeker/WebAlbum/releases/download/v1.5.3/WebAlbum_v1.5.3_arm64-v8a.apk)**
+**[下载 WebAlbum v1.8.6（arm64-v8a）](https://github.com/Chengeeker/WebAlbum/releases/download/v1.8.6/WebAlbum_v1.8.6_arm64-v8a.apk)**
 
 | 项目 | 要求 |
 | --- | --- |
@@ -121,7 +121,7 @@ README.en.md          English documentation
 
 ## 版本状态与限制
 
-v1.5.3 已通过正式签名构建与 188 项主机端单元测试（0 失败）。音乐播放器的连续反向动画、后台通知、蓝牙控制及真实 WebDAV 切歌速度仍需真机验证；M4A 内嵌歌词也有未支持的格式。欢迎通过 [Issues](https://github.com/Chengeeker/WebAlbum/issues) 反馈。
+[v1.8.6 发行页](https://github.com/Chengeeker/WebAlbum/releases/tag/v1.8.6)提供正式签名的 APK 和 SHA-256 校验值。此前，v1.5.3 已通过正式签名构建与 188 项主机端单元测试（0 失败）。音乐播放器的连续反向动画、后台通知、蓝牙控制及真实 WebDAV 切歌速度仍需真机验证；M4A 内嵌歌词也有未支持的格式。欢迎通过 [Issues](https://github.com/Chengeeker/WebAlbum/issues) 反馈。
 
 ## 开源与致谢
 
