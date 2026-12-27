@@ -124,4 +124,4 @@ The [v1.8.6 release](https://github.com/Chengeeker/WebAlbum/releases/tag/v1.8.6)
 
 ## License and credits
 
-WebAlbum is released under the [MIT License](LICENSE). UI credits include [LucentUI](https://github.com/Chengeeker/LucentUI), [Review](https://github.com/Chengeeker/Review), and the author's [GreenMusic](https://github.com/Chengeeker/GreenMusic). Additional third-party licenses are documented in [NOTICE.md](NOTICE.md) and `lucent-ui/src/main/assets/licenses/`.
+WebAlbum is released under the [MITNC-1.0 License](LICENSE). UI credits include [LucentUI](https://github.com/Chengeeker/LucentUI), [Review](https://github.com/Chengeeker/Review), and the author's [GreenMusic](https://github.com/Chengeeker/GreenMusic). Additional third-party licenses are documented in [NOTICE.md](NOTICE.md) and `lucent-ui/src/main/assets/licenses/`.

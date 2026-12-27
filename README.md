@@ -125,4 +125,4 @@ README.en.md          English documentation
 
 ## 开源与致谢
 
-WebAlbum 以 [MIT License](LICENSE) 开源。UI 来源与设计参考包括 [LucentUI](https://github.com/Chengeeker/LucentUI)、[Review](https://github.com/Chengeeker/Review) 和自有项目 [GreenMusic](https://github.com/Chengeeker/GreenMusic)；其他依赖及相关许可证信息见 [NOTICE.md](NOTICE.md) 和 `lucent-ui/src/main/assets/licenses/`。
+WebAlbum 以 [MITNC-1.0 License](LICENSE) 开源。UI 来源与设计参考包括 [LucentUI](https://github.com/Chengeeker/LucentUI)、[Review](https://github.com/Chengeeker/Review) 和自有项目 [GreenMusic](https://github.com/Chengeeker/GreenMusic)；其他依赖及相关许可证信息见 [NOTICE.md](NOTICE.md) 和 `lucent-ui/src/main/assets/licenses/`。

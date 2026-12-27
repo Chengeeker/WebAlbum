@@ -68,7 +68,7 @@ internal fun AboutWebAlbumPage(onBack: () -> Unit) {
                         }
                     },
                 )
-                LucentRow("开源许可", "MIT License", Icons.Outlined.Description,
+                LucentRow("开源许可", "MITNC-1.0 License", Icons.Outlined.Description,
                     onClick = {
                         runCatching {
                             context.startActivity(
