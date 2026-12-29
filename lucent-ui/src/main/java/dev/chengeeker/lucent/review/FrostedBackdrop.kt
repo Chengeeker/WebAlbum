@@ -7,6 +7,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -14,6 +17,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
@@ -23,13 +27,28 @@ import kotlinx.coroutines.delay
 
 class ReviewBackdrop(val layer: GraphicsLayer) {
     var origin = Offset.Zero
+    internal var screenOrigin by mutableStateOf(Offset.Unspecified)
     var revision = 0L
+    internal var coordinates: androidx.compose.ui.layout.LayoutCoordinates? = null
     internal var galleryHeader: androidx.compose.ui.layout.LayoutCoordinates? = null
+    internal var galleryFlight by mutableStateOf<GalleryBackdropFlight?>(null)
+    internal var galleryDragScrim by mutableStateOf<(() -> Float)?>(null)
+
+    internal fun boundsOnScreen(): Rect? {
+        val layout = coordinates?.takeIf { it.isAttached } ?: return null
+        val screen = layout.positionOnScreen().takeIf { it.isSpecified } ?: return null
+        return Rect(screen, Size(layout.size.width.toFloat(), layout.size.height.toFloat()))
+    }
 }
 val LocalBackdrop = staticCompositionLocalOf<ReviewBackdrop?> { null }
 val LocalContentTop = staticCompositionLocalOf { 0.dp }
 
-fun Modifier.recordBackdrop(backdrop: ReviewBackdrop) = onGloballyPositioned { backdrop.origin = it.positionInRoot() }.drawWithContent {
+fun Modifier.recordBackdrop(backdrop: ReviewBackdrop) = onGloballyPositioned {
+    backdrop.coordinates = it
+    backdrop.origin = it.positionInRoot()
+    val screen = it.positionOnScreen()
+    if (screen.isSpecified) backdrop.screenOrigin = screen
+}.drawWithContent {
     backdrop.layer.record { this@drawWithContent.drawContent() }
     backdrop.revision++
     drawLayer(backdrop.layer)
