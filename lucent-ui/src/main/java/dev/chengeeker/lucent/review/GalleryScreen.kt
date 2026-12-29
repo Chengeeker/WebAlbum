@@ -56,6 +56,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -365,10 +368,7 @@ fun ReviewGallery(media: List<GalleryMedia>, start: Int, sources: Map<Int, Galle
                     drawRect(Color.Black.copy(alpha = a))
                 } else if (splitOverflow) {
                     val exclude = hostPaneBounds.translate(-viewport.topLeft)
-                    androidx.compose.ui.graphics.drawscope.clipPath(
-                        androidx.compose.ui.graphics.Path().apply { addRect(exclude) },
-                        androidx.compose.ui.graphics.ClipOp.Difference,
-                    ) {
+                    clipPath(Path().apply { addRect(exclude) }, ClipOp.Difference) {
                         drawRect(Color.Black.copy(alpha = a))
                     }
                 }
