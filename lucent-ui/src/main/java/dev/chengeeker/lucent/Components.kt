@@ -30,11 +30,11 @@ import androidx.compose.ui.unit.*
 fun Modifier.lucentClick(enabled:Boolean=true,role:Role?=null,onClick:()->Unit):Modifier = reviewClickable(enabled=enabled,role=role,onClick=onClick)
 
 @Composable
-fun LucentCard(modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit) {
- Box(modifier.fillMaxWidth()) { SettingsCard(content) }
+fun LucentCard(modifier:Modifier=Modifier,content:@Composable ()->Unit) {
+ SettingsCard(modifier, content)
 }
 @Composable
-fun LucentSection(title:String,content:@Composable ColumnScope.()->Unit) { SettingsSection(title,content) }
+fun LucentSection(title:String,content:@Composable ()->Unit) { SettingsSection(title,content) }
 @Composable
 fun LucentRow(title:String,subtitle:String?=null,icon:ImageVector?=null,enabled:Boolean=true,onClick:(()->Unit)?=null,trailing:(@Composable ()->Unit)?=null) {
  val colors=MaterialTheme.colorScheme

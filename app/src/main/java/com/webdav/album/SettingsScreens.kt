@@ -314,10 +314,12 @@ fun NetworkSettingsPage(prefs: AlbumPreferences, app: AlbumApplication, onBack: 
                 LucentOptionRow(label, selected = mode == value) { mode = value }
             }
             if (mode == "http") {
-                OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("HTTP 代理主机") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                OutlinedTextField(port, { port = it.filter { ch -> ch in '0'..'9' }.take(5) }, Modifier.fillMaxWidth().padding(16.dp), label = { Text("端口") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("HTTP 代理主机") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    OutlinedTextField(port, { port = it.filter { ch -> ch in '0'..'9' }.take(5) }, Modifier.fillMaxWidth().padding(16.dp), label = { Text("端口") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
             }
         }
         LucentAction("保存网络设置", modifier = Modifier.fillMaxWidth(), onClick = {
