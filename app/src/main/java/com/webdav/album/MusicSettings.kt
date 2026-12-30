@@ -143,7 +143,7 @@ internal fun MusicLyricSettings(prefs: AlbumPreferences) {
 }
 
 @Composable
-private fun MusicGroup(title: String, icon: ImageVector, content: @Composable ColumnScope.() -> Unit) {
+private fun MusicGroup(title: String, icon: ImageVector, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.padding(horizontal = 16.dp).semantics { heading() },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
